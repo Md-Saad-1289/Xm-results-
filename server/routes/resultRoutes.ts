@@ -1,30 +1,39 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../db';
 import { calculateAndRankProjectResults } from '../grading';
+import { AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router({ mergeParams: true });
 
 // GET all results for project
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
     const { search } = req.query;
 
-    const project = await db.getProjectById(projectId);
+    const project = await db.getProjectById(projectId, userId);
     if (!project) {
       return res.status(404).json({ error: 'প্রজেক্ট পাওয়া যায়নি।' });
     }
 
-    const allStudents = await db.getStudents(projectId);
-    const subjects = await db.getSubjects(projectId);
-    const markEntries = await db.getMarkEntries(projectId);
+    const [allStudents, subjects, markEntries] = await Promise.all([
+      db.getStudents(projectId, userId),
+      db.getSubjects(projectId, userId),
+      db.getMarkEntries(projectId, userId)
+    ]);
 
     // Calculate and rank all students in the project
     let results = calculateAndRankProjectResults(allStudents, subjects, markEntries);
 
     if (search && typeof search === 'string' && search.trim()) {
       const q = search.trim().toLowerCase();
-      results = results.filter(r => r.studentName.toLowerCase().includes(q));
+      results = results.filter(
+        r =>
+          r.studentName.toLowerCase().includes(q) ||
+          (r.rollNo || '').toLowerCase().includes(q) ||
+          (r.studentCode || '').toLowerCase().includes(q)
+      );
     }
 
     res.json({
@@ -45,23 +54,26 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET individual marksheet for a student
-router.get('/:studentId/marksheet', async (req: Request, res: Response) => {
+router.get('/:studentId/marksheet', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId, studentId } = req.params;
 
-    const project = await db.getProjectById(projectId);
+    const project = await db.getProjectById(projectId, userId);
     if (!project) {
       return res.status(404).json({ error: 'প্রজেক্ট পাওয়া যায়নি।' });
     }
 
-    const allStudents = await db.getStudents(projectId);
+    const [allStudents, subjects, markEntries] = await Promise.all([
+      db.getStudents(projectId, userId),
+      db.getSubjects(projectId, userId),
+      db.getMarkEntries(projectId, userId)
+    ]);
+
     const student = allStudents.find(s => s._id === studentId);
     if (!student || student.projectId !== projectId) {
       return res.status(404).json({ error: 'শিক্ষার্থী পাওয়া যায়নি।' });
     }
-
-    const subjects = await db.getSubjects(projectId);
-    const markEntries = await db.getMarkEntries(projectId);
 
     // Calculate and rank all students so this student gets their exact project-wide merit position
     const allResults = calculateAndRankProjectResults(allStudents, subjects, markEntries);

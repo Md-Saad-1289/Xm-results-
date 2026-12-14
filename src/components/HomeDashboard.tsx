@@ -1,24 +1,28 @@
 import React, { useState } from 'react';
-import { Project } from '../types';
-import { Plus, FolderOpen, Calendar, ArrowRight, Trash2, Edit2, X } from 'lucide-react';
+import { AuthUser, Project } from '../types';
+import { Plus, FolderOpen, Calendar, ArrowRight, Trash2, Edit2, X, LogOut, User } from 'lucide-react';
 import { ConfirmationModal } from './ConfirmationModal';
 
 interface HomeDashboardProps {
   projects: Project[];
   loading: boolean;
+  currentUser: AuthUser;
   onSelectProject: (project: Project) => void;
   onCreateProject: (name: string, totalWorkingDays: number) => Promise<void>;
   onUpdateProject: (id: string, name: string, totalWorkingDays: number) => Promise<void>;
   onDeleteProject: (id: string) => Promise<void>;
+  onLogout: () => void;
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   projects,
   loading,
+  currentUser,
   onSelectProject,
   onCreateProject,
   onUpdateProject,
-  onDeleteProject
+  onDeleteProject,
+  onLogout
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -30,6 +34,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   // Deletion state
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const openCreateModal = () => {
     setEditingProject(null);
@@ -57,8 +63,9 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       return;
     }
 
-    if (totalWorkingDays === '' || isNaN(Number(totalWorkingDays)) || Number(totalWorkingDays) < 0) {
-      setFormError('মোট কার্যদিবস শূন্য বা তার বেশি হতে হবে।');
+    const workingDaysNum = Number(totalWorkingDays);
+    if (totalWorkingDays === '' || !Number.isInteger(workingDaysNum) || workingDaysNum < 0) {
+      setFormError('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
       return;
     }
 
@@ -80,17 +87,22 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   const handleDeleteClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     setDeleteId(id);
+    setDeleteError(null);
     setIsConfirmOpen(true);
   };
 
   const handleConfirmDelete = async () => {
-    if (deleteId) {
-      try {
-        await onDeleteProject(deleteId);
-      } finally {
-        setIsConfirmOpen(false);
-        setDeleteId(null);
-      }
+    if (!deleteId || isDeleting) return;
+    try {
+      setIsDeleting(true);
+      setDeleteError(null);
+      await onDeleteProject(deleteId);
+      setIsConfirmOpen(false);
+      setDeleteId(null);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'প্রজেক্ট মুছে ফেলতে ব্যর্থ হয়েছে।');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -106,13 +118,28 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="hidden sm:flex items-center gap-2 px-2.5 py-1.5 bg-slate-100 rounded-lg text-xs text-slate-700">
+              <User className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span className="font-semibold text-slate-900 max-w-[120px] truncate">{currentUser.name}</span>
+              <span className="text-slate-400">|</span>
+              <span className="font-mono-numbers text-slate-600">{currentUser.mobileNo}</span>
+            </div>
             <button
               onClick={openCreateModal}
               type="button"
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 rounded-xl sm:rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              className="inline-flex items-center justify-center gap-1.5 px-3 sm:px-4 py-2 min-h-[40px] text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 rounded-xl sm:rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
             >
               <Plus className="w-4 h-4" />
-              <span> নতুন প্রজেক্ট</span>
+              <span>নতুন প্রজেক্ট</span>
+            </button>
+            <button
+              onClick={onLogout}
+              type="button"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 border border-rose-200 rounded-xl sm:rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="লগআউট করুন"
+            >
+              <LogOut className="w-4 h-4 shrink-0" />
+              <span className="hidden xs:inline">লগআউট</span>
             </button>
           </div>
         </div>
@@ -271,6 +298,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
                   type="number"
                   inputMode="numeric"
                   min="0"
+                  step="1"
                   value={totalWorkingDays}
                   onChange={(e) => setTotalWorkingDays(e.target.value === '' ? '' : Number(e.target.value))}
                   placeholder="যেমন: ১২০"
@@ -313,10 +341,13 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
         message="এই প্রজেক্টটি মুছে ফেললে এর আওতাধীন সকল বিষয়, শিক্ষার্থী, খাতার কোড এবং নম্বর এন্ট্রি স্থায়ীভাবে মুছে যাবে। আপনি কি নিশ্চিত?"
         confirmLabel="হ্যাঁ, মুছে ফেলুন"
         cancelLabel="না, বাতিল"
+        isLoading={isDeleting}
+        error={deleteError}
         onConfirm={handleConfirmDelete}
         onCancel={() => {
           setIsConfirmOpen(false);
           setDeleteId(null);
+          setDeleteError(null);
         }}
       />
     </div>

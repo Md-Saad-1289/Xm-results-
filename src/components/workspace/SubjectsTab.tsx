@@ -30,6 +30,8 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
   // Deletion confirmation
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const openAddModal = () => {
     setEditingSubject(null);
@@ -92,17 +94,22 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
 
   const handleDeleteClick = (id: string) => {
     setDeleteId(id);
+    setDeleteError(null);
     setIsConfirmOpen(true);
   };
 
   const handleConfirmDelete = async () => {
-    if (deleteId) {
-      try {
-        await onDeleteSubject(deleteId);
-      } finally {
-        setIsConfirmOpen(false);
-        setDeleteId(null);
-      }
+    if (!deleteId || isDeleting) return;
+    try {
+      setIsDeleting(true);
+      setDeleteError(null);
+      await onDeleteSubject(deleteId);
+      setIsConfirmOpen(false);
+      setDeleteId(null);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'বিষয়টি মুছে ফেলতে ব্যর্থ হয়েছে।');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -288,8 +295,9 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                   </label>
                   <input
                     type="number"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     min="1"
+                    step="any"
                     value={totalMarks}
                     onChange={(e) => setTotalMarks(e.target.value === '' ? '' : Number(e.target.value))}
                     placeholder="১০০"
@@ -302,8 +310,9 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                   </label>
                   <input
                     type="number"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     min="0"
+                    step="any"
                     value={passMarks}
                     onChange={(e) => setPassMarks(e.target.value === '' ? '' : Number(e.target.value))}
                     placeholder="৩৩"
@@ -340,10 +349,13 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
         message="এই বিষয়টি মুছে ফেললে এর সাথে যুক্ত শিক্ষার্থীদের খাতার কোড এবং নম্বর এন্ট্রিও মুছে যাবে। আপনি কি নিশ্চিত?"
         confirmLabel="হ্যাঁ, মুছে ফেলুন"
         cancelLabel="না, বাতিল"
+        isLoading={isDeleting}
+        error={deleteError}
         onConfirm={handleConfirmDelete}
         onCancel={() => {
           setIsConfirmOpen(false);
           setDeleteId(null);
+          setDeleteError(null);
         }}
       />
     </div>

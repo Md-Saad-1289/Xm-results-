@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Project, StudentResult, MarksheetData, Subject } from '../../types';
 import { api } from '../../services/api';
-import { Search, FileText, Award, ListFilter, ArrowUpDown } from 'lucide-react';
+import { Search, FileText, Award, ListFilter, ArrowUpDown, AlertCircle } from 'lucide-react';
 import { MarksheetModal } from './MarksheetModal';
 import { CompleteResultModal } from './CompleteResultModal';
 
@@ -10,6 +10,9 @@ interface ResultsTabProps {
   subjects: Subject[];
   results: StudentResult[];
   loading: boolean;
+  resultView?: 'complete' | 'marksheet';
+  studentId?: string;
+  onNavigateResultView: (view?: 'complete' | 'marksheet', studentId?: string) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -19,27 +22,74 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
   project,
   subjects,
   results,
-  loading
+  loading,
+  resultView,
+  studentId,
+  onNavigateResultView
 }) => {
   const projectId = project._id;
   const totalWorkingDays = project.totalWorkingDays;
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortOption>('merit');
   const [selectedMarksheet, setSelectedMarksheet] = useState<MarksheetData | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isCompleteResultOpen, setIsCompleteResultOpen] = useState(false);
   const [loadingMarksheet, setLoadingMarksheet] = useState(false);
+  const [marksheetError, setMarksheetError] = useState<string | null>(null);
+
+  const isCompleteResultOpen = resultView === 'complete';
+  const isMarksheetRoute = resultView === 'marksheet' && !!studentId;
+
+  React.useEffect(() => {
+    if (!isMarksheetRoute || !studentId) {
+      setSelectedMarksheet(null);
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      try {
+        setLoadingMarksheet(true);
+        setMarksheetError(null);
+        const data = await api.getMarksheet(projectId, studentId);
+        if (!cancelled) {
+          setSelectedMarksheet(data);
+        }
+      } catch (err: any) {
+        if (!cancelled) {
+          console.error('Error fetching marksheet:', err);
+          setMarksheetError(err?.message || 'মার্কশিট লোড করতে সমস্যা হয়েছে।');
+          setSelectedMarksheet(null);
+          onNavigateResultView(undefined);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingMarksheet(false);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isMarksheetRoute, studentId, projectId, onNavigateResultView]);
 
   // Filter and sort results
   const processedResults = useMemo(() => {
+    const q = search.trim().toLowerCase();
     let list = results.filter(r =>
-      r.studentName.toLowerCase().includes(search.trim().toLowerCase())
+      !q ||
+      r.studentName.toLowerCase().includes(q) ||
+      (r.rollNo || '').toLowerCase().includes(q) ||
+      (r.studentCode || '').toLowerCase().includes(q)
     );
 
     return [...list].sort((a, b) => {
       switch (sortBy) {
         case 'merit': {
-          if (a.meritPosition === null && b.meritPosition === null) return 0;
+          if (a.meritPosition === null && b.meritPosition === null) {
+            if (a.finalStatus === 'Fail' && b.finalStatus !== 'Fail') return -1;
+            if (a.finalStatus !== 'Fail' && b.finalStatus === 'Fail') return 1;
+            return b.totalObtainedMarks - a.totalObtainedMarks;
+          }
           if (a.meritPosition === null) return 1;
           if (b.meritPosition === null) return -1;
           return a.meritPosition - b.meritPosition;
@@ -79,17 +129,9 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
     });
   }, [results, search, sortBy]);
 
-  const handleViewMarksheet = async (studentId: string) => {
-    try {
-      setLoadingMarksheet(true);
-      const data = await api.getMarksheet(projectId, studentId);
-      setSelectedMarksheet(data);
-      setIsModalOpen(true);
-    } catch (err: any) {
-      console.error('Error fetching marksheet:', err);
-    } finally {
-      setLoadingMarksheet(false);
-    }
+  const handleViewMarksheet = (targetStudentId: string) => {
+    setMarksheetError(null);
+    onNavigateResultView('marksheet', targetStudentId);
   };
 
   const renderStatus = (status: 'Pass' | 'Fail' | 'Pending') => {
@@ -115,7 +157,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
         {results.length > 0 && (
           <button
             type="button"
-            onClick={() => setIsCompleteResultOpen(true)}
+            onClick={() => onNavigateResultView('complete')}
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 rounded-xl sm:rounded-lg transition-colors cursor-pointer shrink-0 shadow-xs"
           >
             <ListFilter className="w-4 h-4" />
@@ -123,6 +165,13 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
           </button>
         )}
       </div>
+
+      {marksheetError && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs sm:text-sm flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+          <span>{marksheetError}</span>
+        </div>
+      )}
 
       {/* Search & Sorting Toolbar */}
       {results.length > 0 && (
@@ -134,7 +183,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="শিক্ষার্থীর নাম দিয়ে খুঁজুন..."
+              placeholder="নাম, রোল নং বা আইডি দিয়ে খুঁজুন..."
               className="w-full pl-10 pr-4 py-2 min-h-[40px] text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
             />
           </div>
@@ -303,10 +352,10 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
 
       {/* Individual Marksheet Modal */}
       <MarksheetModal
-        isOpen={isModalOpen}
+        isOpen={isMarksheetRoute && !!selectedMarksheet}
         onClose={() => {
-          setIsModalOpen(false);
           setSelectedMarksheet(null);
+          onNavigateResultView(undefined);
         }}
         data={selectedMarksheet}
       />
@@ -314,7 +363,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
       {/* Complete Result List Modal (Master Sheet) */}
       <CompleteResultModal
         isOpen={isCompleteResultOpen}
-        onClose={() => setIsCompleteResultOpen(false)}
+        onClose={() => onNavigateResultView(undefined)}
         project={project}
         subjects={subjects}
         results={results}

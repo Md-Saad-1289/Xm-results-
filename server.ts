@@ -3,11 +3,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { connectDatabase, getDatabaseStatus } from './server/db';
+import authRoutes from './server/routes/authRoutes';
 import projectRoutes from './server/routes/projectRoutes';
 import subjectRoutes from './server/routes/subjectRoutes';
 import studentRoutes from './server/routes/studentRoutes';
 import markEntryRoutes from './server/routes/markEntryRoutes';
 import resultRoutes from './server/routes/resultRoutes';
+import { requireAuth, requireProjectOwnership } from './server/middleware/auth';
 
 dotenv.config();
 
@@ -22,12 +24,15 @@ async function startServer() {
 
   app.use(express.json());
 
-  // API Routes
-  app.use('/api/projects', projectRoutes);
-  app.use('/api/projects/:projectId/subjects', subjectRoutes);
-  app.use('/api/projects/:projectId/students', studentRoutes);
-  app.use('/api/projects/:projectId/mark-entries', markEntryRoutes);
-  app.use('/api/projects/:projectId/results', resultRoutes);
+  // Public & Auth Routes
+  app.use('/api/auth', authRoutes);
+
+  // Protected API Routes (strictly isolated per authenticated user)
+  app.use('/api/projects', requireAuth, projectRoutes);
+  app.use('/api/projects/:projectId/subjects', requireAuth, requireProjectOwnership, subjectRoutes);
+  app.use('/api/projects/:projectId/students', requireAuth, requireProjectOwnership, studentRoutes);
+  app.use('/api/projects/:projectId/mark-entries', requireAuth, requireProjectOwnership, markEntryRoutes);
+  app.use('/api/projects/:projectId/results', requireAuth, requireProjectOwnership, resultRoutes);
 
   // Health check endpoint
   app.get('/api/health', (_req, res) => {
@@ -36,6 +41,22 @@ async function startServer() {
       database: getDatabaseStatus(),
       timestamp: new Date().toISOString()
     });
+  });
+
+  // Fallback error handler for offline MongoDB errors
+  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (
+      err?.name === 'MongooseError' ||
+      err?.name === 'MongoNetworkError' ||
+      err?.message?.includes('buffering timed out')
+    ) {
+      console.warn('[AI Studio] Database offline — returning mock empty response');
+      if (req.method === 'GET') {
+        return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
+      }
+      return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+    }
+    next(err);
   });
 
   // Development vs Production serving

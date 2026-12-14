@@ -1,15 +1,19 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../db';
+import { AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router({ mergeParams: true });
 
 // GET all mark entries for project (enriched with student and subject names)
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
-    const entries = await db.getMarkEntries(projectId);
-    const students = await db.getStudents(projectId);
-    const subjects = await db.getSubjects(projectId);
+    const [entries, students, subjects] = await Promise.all([
+      db.getMarkEntries(projectId, userId),
+      db.getStudents(projectId, userId),
+      db.getSubjects(projectId, userId)
+    ]);
 
     const studentMap = new Map(students.map(s => [s._id, s.name]));
     const subjectMap = new Map(subjects.map(s => [s._id, { name: s.name, totalMarks: s.totalMarks, passMarks: s.passMarks }]));
@@ -32,8 +36,9 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET identify kata code automatically (Verification endpoint)
-router.get('/identify', async (req: Request, res: Response) => {
+router.get('/identify', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
     const { code } = req.query;
 
@@ -41,7 +46,7 @@ router.get('/identify', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'খাতার কোড প্রদান করুন।' });
     }
 
-    const ident = await db.identifyKataCode(projectId, code.trim());
+    const ident = await db.identifyKataCode(projectId, userId, code.trim());
     if (!ident) {
       return res.status(404).json({ error: 'এই কোডের কোনো শিক্ষার্থী বা বিষয় পাওয়া যায়নি।' });
     }
@@ -62,10 +67,11 @@ router.get('/identify', async (req: Request, res: Response) => {
 });
 
 // POST create mark entry (Only kataCode and obtainedMarks allowed!)
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
-    const { kataCode, obtainedMarks } = req.body;
+    const { kataCode, obtainedMarks } = req.body ?? {};
 
     if (!kataCode || typeof kataCode !== 'string' || !kataCode.trim()) {
       return res.status(400).json({ error: 'খাতার কোড অবশ্যই দিতে হবে।' });
@@ -80,11 +86,13 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।' });
     }
 
-    const newEntry = await db.createMarkEntry(projectId, kataCode, marksNum);
-    
+    const newEntry = await db.createMarkEntry(projectId, userId, kataCode, marksNum);
+
     // Enrich response with student and subject name
-    const student = await db.getStudentById(newEntry.studentId);
-    const subject = await db.getSubjectById(newEntry.subjectId);
+    const [student, subject] = await Promise.all([
+      db.getStudentById(newEntry.studentId, userId),
+      db.getSubjectById(newEntry.subjectId, userId)
+    ]);
 
     res.status(201).json({
       ...newEntry,
@@ -99,10 +107,16 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PUT update mark entry (obtainedMarks)
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const { obtainedMarks } = req.body;
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const { obtainedMarks } = req.body ?? {};
+
+    const existing = await db.getMarkEntryById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'নম্বর এন্ট্রি পাওয়া যায়নি।' });
+    }
 
     if (obtainedMarks === undefined || obtainedMarks === null || obtainedMarks === '') {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর অবশ্যই দিতে হবে।' });
@@ -113,7 +127,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।' });
     }
 
-    const updated = await db.updateMarkEntry(id, marksNum);
+    const updated = await db.updateMarkEntry(id, userId, marksNum);
     if (!updated) {
       return res.status(404).json({ error: 'নম্বর এন্ট্রি পাওয়া যায়নি।' });
     }
@@ -125,10 +139,15 @@ router.put('/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE mark entry
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const success = await db.deleteMarkEntry(id);
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const existing = await db.getMarkEntryById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'নম্বর এন্ট্রি পাওয়া যায়নি।' });
+    }
+    const success = await db.deleteMarkEntry(id, userId);
     if (!success) {
       return res.status(404).json({ error: 'নম্বর এন্ট্রি পাওয়া যায়নি।' });
     }

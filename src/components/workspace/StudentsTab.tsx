@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Student, Subject } from '../../types';
-import { Plus, Edit2, Trash2, Search, Users, AlertCircle, X } from 'lucide-react';
+import { Plus, Edit2, Trash2, Search, Users, AlertCircle, X, Wand2 } from 'lucide-react';
 import { ConfirmationModal } from '../ConfirmationModal';
 
 interface StudentsTabProps {
@@ -48,6 +48,8 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
   // Deletion confirmation
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const openAddModal = () => {
     setEditingStudent(null);
@@ -94,8 +96,8 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
     }
 
     const attendanceNum = Number(totalAttendance);
-    if (totalAttendance === '' || isNaN(attendanceNum) || attendanceNum < 0) {
-      setFormError('মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।');
+    if (totalAttendance === '' || !Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      setFormError('মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
       return;
     }
 
@@ -143,25 +145,69 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
     }
   };
 
+  const handleAutoGenerateCodes = () => {
+    const usedCodes = new Set<string>();
+    students.forEach(stu => {
+      if (editingStudent && stu._id === editingStudent._id) return;
+      stu.subjectCodes.forEach(sc => {
+        const c = sc.code.trim().toUpperCase();
+        if (c) usedCodes.add(c);
+      });
+    });
+
+    const nextCodes = { ...codes };
+    Object.values(nextCodes).forEach((val: string) => {
+      const c = val.trim().toUpperCase();
+      if (c) usedCodes.add(c);
+    });
+
+    let seq = students.length + 1;
+    subjects.forEach((sub, subIdx) => {
+      if ((nextCodes[sub._id] || '').trim()) return;
+      const prefix = `S${subIdx + 1}`;
+      let candidate = '';
+      let counter = seq;
+      do {
+        candidate = `${prefix}-${String(counter).padStart(3, '0')}`;
+        counter += 1;
+      } while (usedCodes.has(candidate.toUpperCase()));
+      usedCodes.add(candidate.toUpperCase());
+      nextCodes[sub._id] = candidate;
+    });
+    setCodes(nextCodes);
+  };
+
   const handleDeleteClick = (id: string) => {
     setDeleteId(id);
+    setDeleteError(null);
     setIsConfirmOpen(true);
   };
 
   const handleConfirmDelete = async () => {
-    if (deleteId) {
-      try {
-        await onDeleteStudent(deleteId);
-      } finally {
-        setIsConfirmOpen(false);
-        setDeleteId(null);
-      }
+    if (!deleteId || isDeleting) return;
+    try {
+      setIsDeleting(true);
+      setDeleteError(null);
+      await onDeleteStudent(deleteId);
+      setIsConfirmOpen(false);
+      setDeleteId(null);
+    } catch (err: any) {
+      setDeleteError(err?.message || 'শিক্ষার্থী মুছে ফেলতে ব্যর্থ হয়েছে।');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
+  const q = search.trim().toLowerCase();
   const filteredStudents = students.filter(s =>
-    s.name.toLowerCase().includes(search.trim().toLowerCase())
+    !q ||
+    s.name.toLowerCase().includes(q) ||
+    (s.rollNo || '').toLowerCase().includes(q) ||
+    (s.studentCode || '').toLowerCase().includes(q)
   );
+
+  const getMissingSubjectsCount = (stu: Student) =>
+    subjects.filter(sub => !stu.subjectCodes.some(sc => sc.subjectId === sub._id && sc.code.trim())).length;
 
   const getSubjectName = (subId: string) => {
     const sub = subjects.find(s => s._id === subId);
@@ -207,7 +253,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="শিক্ষার্থীর নাম দিয়ে খুঁজুন..."
+            placeholder="নাম, রোল নং বা আইডি দিয়ে খুঁজুন..."
             className="w-full pl-10 pr-4 py-2.5 min-h-[44px] text-sm bg-white border border-slate-300 rounded-xl sm:rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
           />
         </div>
@@ -250,14 +296,23 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
         <>
           {/* Mobile Student Cards (shown on <sm screens) */}
           <div className="sm:hidden space-y-3">
-            {filteredStudents.map((stu) => (
+            {filteredStudents.map((stu) => {
+              const missingCount = getMissingSubjectsCount(stu);
+              return (
               <div
                 key={stu._id}
                 className="bg-white border border-slate-200 rounded-xl p-4 shadow-2xs space-y-3"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <h4 className="font-bold text-slate-900 text-base truncate">{stu.name}</h4>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-bold text-slate-900 text-base truncate">{stu.name}</h4>
+                      {missingCount > 0 && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                          {missingCount}টি বিষয়ের কোড বাকি
+                        </span>
+                      )}
+                    </div>
                     {(stu.rollNo || stu.studentCode) && (
                       <span className="text-[11px] text-slate-500 font-mono-numbers block mt-0.5">
                         {stu.rollNo ? `রোল: ${stu.rollNo}` : ''}
@@ -301,7 +356,8 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Desktop Table (shown on sm and larger) */}
@@ -317,10 +373,19 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.map((stu) => (
+                  {filteredStudents.map((stu) => {
+                    const missingCount = getMissingSubjectsCount(stu);
+                    return (
                     <tr key={stu._id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3.5 px-5 font-medium text-slate-900">
-                        <div>{stu.name}</div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{stu.name}</span>
+                          {missingCount > 0 && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                              {missingCount}টি বিষয়ের কোড বাকি
+                            </span>
+                          )}
+                        </div>
                         {(stu.rollNo || stu.studentCode) && (
                           <div className="text-[11px] text-slate-500 font-mono-numbers font-normal mt-0.5">
                             {stu.rollNo ? `রোল: ${stu.rollNo}` : ''}
@@ -364,7 +429,8 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -450,6 +516,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                   type="number"
                   inputMode="numeric"
                   min="0"
+                  step="1"
                   max={totalWorkingDays}
                   value={totalAttendance}
                   onChange={(e) => setTotalAttendance(e.target.value === '' ? '' : Number(e.target.value))}
@@ -460,9 +527,19 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
 
               {/* Dynamic Subject Codes */}
               <div className="pt-2 border-t border-slate-200">
-                <span className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
-                  বিষয়ভিত্তিক খাতার কোড (Kata Code) <span className="text-rose-500">*</span>
-                </span>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                    বিষয়ভিত্তিক খাতার কোড (Kata Code) <span className="text-rose-500">*</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAutoGenerateCodes}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    <span>অটো কোড</span>
+                  </button>
+                </div>
                 <p className="text-xs text-slate-500 mb-3">
                   প্রতিটি বিষয়ের জন্য একটি অনন্য কোড দিন। একই প্রজেক্টে এই কোড অন্য কেউ ব্যবহার করতে পারবে না।
                 </p>
@@ -518,10 +595,13 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
         message="এই শিক্ষার্থীকে মুছে ফেললে তার সকল খাতার কোড এবং ইতিমধ্যে এন্ট্রি করা নম্বর স্থায়ীভাবে মুছে যাবে। আপনি কি নিশ্চিত?"
         confirmLabel="হ্যাঁ, মুছে ফেলুন"
         cancelLabel="না, বাতিল"
+        isLoading={isDeleting}
+        error={deleteError}
         onConfirm={handleConfirmDelete}
         onCancel={() => {
           setIsConfirmOpen(false);
           setDeleteId(null);
+          setDeleteError(null);
         }}
       />
     </div>

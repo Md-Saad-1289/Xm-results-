@@ -28,10 +28,12 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
     loading: boolean;
     data: KataIdentification | null;
     error: string | null;
+    verifiedCode: string | null;
   }>({
     loading: false,
     data: null,
-    error: null
+    error: null,
+    verifiedCode: null
   });
 
   const [formError, setFormError] = useState<string | null>(null);
@@ -45,13 +47,18 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
   // Deletion confirmation
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  // Debounced auto-identification
-  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
+  // Debounced auto-identification with AbortController to prevent race conditions
+  const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
-    if (!kataCode.trim()) {
-      setIdentState({ loading: false, data: null, error: null });
+    const trimmedCode = kataCode.trim();
+    if (!trimmedCode) {
+      requestIdRef.current += 1;
+      setIdentState({ loading: false, data: null, error: null, verifiedCode: null });
       return;
     }
 
@@ -59,30 +66,40 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       clearTimeout(debounceTimer.current);
     }
 
+    const abortController = new AbortController();
+    const currentReqId = ++requestIdRef.current;
+
+    setIdentState({ loading: true, data: null, error: null, verifiedCode: null });
+
     debounceTimer.current = setTimeout(async () => {
-      setIdentState({ loading: true, data: null, error: null });
       setFormError(null);
 
       try {
-        const result = await api.identifyKataCode(projectId, kataCode.trim());
+        const result = await api.identifyKataCode(projectId, trimmedCode, abortController.signal);
+        if (requestIdRef.current !== currentReqId) return;
+
         if (result.isAlreadyEntered) {
           setIdentState({
             loading: false,
             data: result,
-            error: 'এই খাতার কোডের নম্বর ইতিমধ্যে এন্ট্রি করা হয়েছে।'
+            error: 'এই খাতার কোডের নম্বর ইতিমধ্যে এন্ট্রি করা হয়েছে।',
+            verifiedCode: trimmedCode
           });
         } else {
           setIdentState({
             loading: false,
             data: result,
-            error: null
+            error: null,
+            verifiedCode: trimmedCode
           });
         }
       } catch (err: any) {
+        if (err?.name === 'AbortError' || requestIdRef.current !== currentReqId) return;
         setIdentState({
           loading: false,
           data: null,
-          error: err.message || 'এই কোডের কোনো শিক্ষার্থী বা বিষয় পাওয়া যায়নি।'
+          error: err.message || 'এই কোডের কোনো শিক্ষার্থী বা বিষয় পাওয়া যায়নি।',
+          verifiedCode: null
         });
       }
     }, 250);
@@ -91,17 +108,24 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       if (debounceTimer.current) {
         clearTimeout(debounceTimer.current);
       }
+      abortController.abort();
     };
   }, [kataCode, projectId]);
 
   const openAddModal = () => {
     setKataCode('');
     setObtainedMarks('');
-    setIdentState({ loading: false, data: null, error: null });
+    setIdentState({ loading: false, data: null, error: null, verifiedCode: null });
     setFormError(null);
     setSuccessMessage(null);
     setIsAddModalOpen(true);
   };
+
+  const isVerifiedForCurrentCode =
+    !!identState.data &&
+    !identState.loading &&
+    !!identState.verifiedCode &&
+    identState.verifiedCode.toUpperCase() === kataCode.trim().toUpperCase();
 
   const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,7 +137,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       return;
     }
 
-    if (!identState.data) {
+    if (!isVerifiedForCurrentCode || !identState.data) {
       setFormError('সঠিক খাতার কোড যাচাই না হওয়া পর্যন্ত নম্বর সংরক্ষণ করা যাবে না।');
       return;
     }
@@ -146,7 +170,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       // Reset form
       setKataCode('');
       setObtainedMarks('');
-      setIdentState({ loading: false, data: null, error: null });
+      setIdentState({ loading: false, data: null, error: null, verifiedCode: null });
       await onRefresh();
     } catch (err: any) {
       setFormError(err.message || 'নম্বর সংরক্ষণ করতে সমস্যা হয়েছে।');
@@ -178,9 +202,8 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       return;
     }
 
-    const maxMarks = editingEntry.totalMarks || 100;
-    if (marksNum > maxMarks) {
-      setEditError(`প্রাপ্ত নম্বর বিষয়ের পূর্ণমান (${maxMarks})-এর বেশি হতে পারবে না।`);
+    if (editingEntry.totalMarks && editingEntry.totalMarks > 0 && marksNum > editingEntry.totalMarks) {
+      setEditError(`প্রাপ্ত নম্বর বিষয়ের পূর্ণমান (${editingEntry.totalMarks})-এর বেশি হতে পারবে না।`);
       return;
     }
 
@@ -198,18 +221,23 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
 
   const handleDeleteClick = (id: string) => {
     setDeleteId(id);
+    setDeleteError(null);
     setIsConfirmOpen(true);
   };
 
   const handleConfirmDelete = async () => {
-    if (deleteId) {
-      try {
-        await api.deleteMarkEntry(projectId, deleteId);
-        await onRefresh();
-      } finally {
-        setIsConfirmOpen(false);
-        setDeleteId(null);
-      }
+    if (!deleteId || isDeleting) return;
+    try {
+      setIsDeleting(true);
+      setDeleteError(null);
+      await api.deleteMarkEntry(projectId, deleteId);
+      setIsConfirmOpen(false);
+      setDeleteId(null);
+      await onRefresh();
+    } catch (err: any) {
+      setDeleteError(err?.message || 'নম্বর এন্ট্রি মুছে ফেলতে ব্যর্থ হয়েছে।');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -480,11 +508,12 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                 </label>
                 <input
                   type="number"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   min="0"
+                  step="any"
                   max={identState.data?.totalMarks || 100}
                   value={obtainedMarks}
-                  disabled={!identState.data || identState.data.isAlreadyEntered}
+                  disabled={!isVerifiedForCurrentCode || identState.data?.isAlreadyEntered}
                   onChange={(e) => setObtainedMarks(e.target.value === '' ? '' : Number(e.target.value))}
                   placeholder={identState.data ? `০ থেকে ${identState.data.totalMarks}` : 'প্রথমে খাতার কোড দিন'}
                   className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-bold min-h-[48px] disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
@@ -501,7 +530,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={isSubmitting || !identState.data || identState.data.isAlreadyEntered}
+                  disabled={isSubmitting || !isVerifiedForCurrentCode || identState.data?.isAlreadyEntered}
                   className="px-5 py-2.5 min-h-[48px] text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer shadow-xs"
                 >
                   {isSubmitting ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}
@@ -546,9 +575,10 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                 </label>
                 <input
                   type="number"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   min="0"
-                  max={editingEntry.totalMarks || 100}
+                  step="any"
+                  max={editingEntry.totalMarks || undefined}
                   value={editMarks}
                   onChange={(e) => setEditMarks(e.target.value === '' ? '' : Number(e.target.value))}
                   className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-bold min-h-[48px]"
@@ -584,10 +614,13 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
         message="এই নম্বর এন্ট্রিটি মুছে ফেললে সংশ্লিষ্ট বিষয়ের ফলাফল পুনরায় অপেক্ষমাণ (Pending) হয়ে যাবে। আপনি কি নিশ্চিত?"
         confirmLabel="হ্যাঁ, মুছে ফেলুন"
         cancelLabel="না, বাতিল"
+        isLoading={isDeleting}
+        error={deleteError}
         onConfirm={handleConfirmDelete}
         onCancel={() => {
           setIsConfirmOpen(false);
           setDeleteId(null);
+          setDeleteError(null);
         }}
       />
     </div>

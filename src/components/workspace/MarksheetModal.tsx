@@ -468,7 +468,7 @@ export const MarksheetModal: React.FC<MarksheetModalProps> = ({
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.style.cssText =
-      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+      'position:fixed;left:-10000px;top:0;width:794px;height:1123px;border:0;opacity:0;pointer-events:none;';
 
     let cleaned = false;
     const cleanup = () => {
@@ -491,6 +491,7 @@ export const MarksheetModal: React.FC<MarksheetModalProps> = ({
       } catch {
         // ignore font loading errors
       }
+      await new Promise(res => win.requestAnimationFrame(() => res(undefined)));
       win.onafterprint = cleanup;
       win.focus();
       win.print();
@@ -512,7 +513,9 @@ export const MarksheetModal: React.FC<MarksheetModalProps> = ({
         targetSelector: '.marksheet-box',
         orientation: 'portrait',
         renderWidthPx: 760,
-        marginMm: 10
+        marginMm: 10,
+        repeatTableHeaderSelector: '.result-table thead',
+        tableBodySelector: '.result-table tbody'
       });
     } catch (err) {
       setDownloadError(err instanceof Error ? err.message : 'PDF ডাউনলোড করতে ব্যর্থ হয়েছে');

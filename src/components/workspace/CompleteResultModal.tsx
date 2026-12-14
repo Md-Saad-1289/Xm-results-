@@ -442,7 +442,11 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
     return [...list].sort((a, b) => {
       switch (sortBy) {
         case 'merit': {
-          if (a.meritPosition == null && b.meritPosition == null) return 0;
+          if (a.meritPosition == null && b.meritPosition == null) {
+            if (a.finalStatus === 'Fail' && b.finalStatus !== 'Fail') return -1;
+            if (a.finalStatus !== 'Fail' && b.finalStatus === 'Fail') return 1;
+            return b.totalObtainedMarks - a.totalObtainedMarks;
+          }
           if (a.meritPosition == null) return 1;
           if (b.meritPosition == null) return -1;
           return a.meritPosition - b.meritPosition;
@@ -546,7 +550,7 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
     const iframe = document.createElement('iframe');
     iframe.setAttribute('aria-hidden', 'true');
     iframe.style.cssText =
-      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;';
+      'position:fixed;left:-10000px;top:0;width:1120px;height:800px;border:0;opacity:0;pointer-events:none;';
 
     let cleaned = false;
     const cleanup = () => {
@@ -570,6 +574,7 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
       } catch {
         /* ignore font loading errors */
       }
+      await new Promise(res => win.requestAnimationFrame(() => res(undefined)));
       win.onafterprint = cleanup;
       win.focus();
       win.print();
@@ -585,13 +590,16 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
     setIsDownloading(true);
     setDownloadError('');
     try {
+      const dynamicWidth = Math.max(1120, 760 + subjects.length * 65);
       await downloadHtmlAsPdf({
         html: getSheetHtml(false, true),
         filename: `${toSafeFileName(project.name)}_সম্পূর্ণ_ফলাফল.pdf`,
         targetSelector: '.result-sheet',
         orientation: 'landscape',
-        renderWidthPx: 1120,
-        marginMm: 8
+        renderWidthPx: dynamicWidth,
+        marginMm: 8,
+        repeatTableHeaderSelector: 'table thead',
+        tableBodySelector: 'table tbody'
       });
     } catch (err) {
       setDownloadError(err instanceof Error ? err.message : 'PDF ডাউনলোড করতে ব্যর্থ হয়েছে');

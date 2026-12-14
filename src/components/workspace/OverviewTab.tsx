@@ -49,8 +49,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
       return;
     }
 
-    if (totalWorkingDays === '' || isNaN(Number(totalWorkingDays)) || Number(totalWorkingDays) < 0) {
-      setFormError('মোট কার্যদিবস শূন্য বা তার বেশি হতে হবে।');
+    const workingDaysNum = Number(totalWorkingDays);
+    if (totalWorkingDays === '' || !Number.isInteger(workingDaysNum) || workingDaysNum < 0) {
+      setFormError('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
       return;
     }
 
@@ -195,6 +196,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
                 type="number"
                 inputMode="numeric"
                 min="0"
+                step="1"
                 value={totalWorkingDays}
                 onChange={(e) => {
                   setTotalWorkingDays(e.target.value === '' ? '' : Number(e.target.value));

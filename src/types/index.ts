@@ -1,5 +1,17 @@
+export interface AuthUser {
+  _id: string;
+  name: string;
+  mobileNo: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
 export interface Project {
   _id: string;
+  userId?: string;
   name: string;
   totalWorkingDays: number;
   instituteName?: string;

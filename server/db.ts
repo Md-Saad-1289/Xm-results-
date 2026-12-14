@@ -1,11 +1,22 @@
 import fs from 'fs';
+import net from 'net';
 import path from 'path';
 import mongoose, { Schema, Model, Document, Types } from 'mongoose';
-import { IProject, ISubject, IStudent, IMarkEntry } from './types';
+import { IUser, IProject, ISubject, IStudent, IMarkEntry } from './types';
 
 // --- Mongoose Schema & Model Definitions ---
+interface UserDoc extends Document {
+  _id: Types.ObjectId;
+  name: string;
+  mobileNo: string;
+  passwordHash: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 interface ProjectDoc extends Document {
   _id: Types.ObjectId;
+  userId: Types.ObjectId;
   name: string;
   totalWorkingDays: number;
   instituteName: string;
@@ -25,6 +36,7 @@ export interface ProjectMetaUpdate {
 
 interface SubjectDoc extends Document {
   _id: Types.ObjectId;
+  userId: Types.ObjectId;
   projectId: Types.ObjectId;
   name: string;
   totalMarks: number;
@@ -35,6 +47,7 @@ interface SubjectDoc extends Document {
 
 interface StudentDoc extends Document {
   _id: Types.ObjectId;
+  userId: Types.ObjectId;
   projectId: Types.ObjectId;
   name: string;
   rollNo: string;
@@ -50,6 +63,7 @@ interface StudentDoc extends Document {
 
 interface MarkEntryDoc extends Document {
   _id: Types.ObjectId;
+  userId: Types.ObjectId;
   projectId: Types.ObjectId;
   studentId: Types.ObjectId;
   subjectId: Types.ObjectId;
@@ -59,7 +73,14 @@ interface MarkEntryDoc extends Document {
   updatedAt: Date;
 }
 
+export const UserMongooseSchema = new Schema<UserDoc>({
+  name: { type: String, required: true, trim: true },
+  mobileNo: { type: String, required: true, unique: true, trim: true },
+  passwordHash: { type: String, required: true },
+}, { timestamps: true });
+
 export const ProjectMongooseSchema = new Schema<ProjectDoc>({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   name: { type: String, required: true, trim: true },
   totalWorkingDays: { type: Number, required: true, min: 0 },
   instituteName: { type: String, default: '', trim: true },
@@ -69,6 +90,7 @@ export const ProjectMongooseSchema = new Schema<ProjectDoc>({
 }, { timestamps: true });
 
 export const SubjectMongooseSchema = new Schema<SubjectDoc>({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   name: { type: String, required: true, trim: true },
   totalMarks: { type: Number, required: true, min: 1 },
@@ -76,6 +98,7 @@ export const SubjectMongooseSchema = new Schema<SubjectDoc>({
 }, { timestamps: true });
 
 export const StudentMongooseSchema = new Schema<StudentDoc>({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   name: { type: String, required: true, trim: true },
   rollNo: { type: String, default: '', trim: true },
@@ -88,6 +111,7 @@ export const StudentMongooseSchema = new Schema<StudentDoc>({
 }, { timestamps: true });
 
 export const MarkEntryMongooseSchema = new Schema<MarkEntryDoc>({
+  userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   studentId: { type: Schema.Types.ObjectId, ref: 'Student', required: true },
   subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
@@ -95,6 +119,10 @@ export const MarkEntryMongooseSchema = new Schema<MarkEntryDoc>({
   obtainedMarks: { type: Number, required: true, min: 0 },
 }, { timestamps: true });
 
+MarkEntryMongooseSchema.index({ projectId: 1, studentId: 1, subjectId: 1 }, { unique: true });
+
+export const UserModel: Model<UserDoc> =
+  mongoose.models.User || mongoose.model<UserDoc>('User', UserMongooseSchema);
 export const ProjectModel: Model<ProjectDoc> =
   mongoose.models.Project || mongoose.model<ProjectDoc>('Project', ProjectMongooseSchema);
 export const SubjectModel: Model<SubjectDoc> =
@@ -105,22 +133,31 @@ export const MarkEntryModel: Model<MarkEntryDoc> =
   mongoose.models.MarkEntry || mongoose.model<MarkEntryDoc>('MarkEntry', MarkEntryMongooseSchema);
 
 export interface IDatabaseAdapter {
-  getProjects(): Promise<IProject[]>;
-  getProjectById(id: string): Promise<IProject | null>;
-  createProject(name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject>;
-  updateProject(id: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null>;
-  deleteProject(id: string): Promise<boolean>;
+  // Users
+  getUserById(id: string): Promise<IUser | null>;
+  getUserByMobileNo(mobileNo: string): Promise<IUser | null>;
+  createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser>;
 
-  getSubjects(projectId: string): Promise<ISubject[]>;
-  getSubjectById(id: string): Promise<ISubject | null>;
-  createSubject(projectId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject>;
-  updateSubject(id: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null>;
-  deleteSubject(id: string): Promise<{ success: boolean; marksCount: number }>;
+  // Projects (scoped by userId)
+  getProjects(userId: string): Promise<IProject[]>;
+  getProjectById(id: string, userId: string): Promise<IProject | null>;
+  createProject(userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject>;
+  updateProject(id: string, userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null>;
+  deleteProject(id: string, userId: string): Promise<boolean>;
 
-  getStudents(projectId: string): Promise<IStudent[]>;
-  getStudentById(id: string): Promise<IStudent | null>;
+  // Subjects (scoped by userId & projectId)
+  getSubjects(projectId: string, userId: string): Promise<ISubject[]>;
+  getSubjectById(id: string, userId: string): Promise<ISubject | null>;
+  createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject>;
+  updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null>;
+  deleteSubject(id: string, userId: string): Promise<{ success: boolean; marksCount: number }>;
+
+  // Students (scoped by userId & projectId)
+  getStudents(projectId: string, userId: string): Promise<IStudent[]>;
+  getStudentById(id: string, userId: string): Promise<IStudent | null>;
   createStudent(
     projectId: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance?: number,
@@ -128,27 +165,29 @@ export interface IDatabaseAdapter {
   ): Promise<IStudent>;
   updateStudent(
     id: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance?: number,
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent | null>;
-  deleteStudent(id: string): Promise<boolean>;
+  deleteStudent(id: string, userId: string): Promise<boolean>;
 
-  identifyKataCode(projectId: string, code: string): Promise<{
+  // Kata Code & Mark Entries (scoped by userId & projectId)
+  identifyKataCode(projectId: string, userId: string, code: string): Promise<{
     student: IStudent;
     subject: ISubject;
     isAlreadyEntered: boolean;
     existingMark?: IMarkEntry;
   } | null>;
 
-  getMarkEntries(projectId: string): Promise<IMarkEntry[]>;
-  getMarkEntryById(id: string): Promise<IMarkEntry | null>;
-  createMarkEntry(projectId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry>;
-  updateMarkEntry(id: string, obtainedMarks: number): Promise<IMarkEntry | null>;
-  deleteMarkEntry(id: string): Promise<boolean>;
+  getMarkEntries(projectId: string, userId: string): Promise<IMarkEntry[]>;
+  getMarkEntryById(id: string, userId: string): Promise<IMarkEntry | null>;
+  createMarkEntry(projectId: string, userId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry>;
+  updateMarkEntry(id: string, userId: string, obtainedMarks: number): Promise<IMarkEntry | null>;
+  deleteMarkEntry(id: string, userId: string): Promise<boolean>;
 
-  getProjectOverview(projectId: string): Promise<{
+  getProjectOverview(projectId: string, userId: string): Promise<{
     projectName: string;
     totalWorkingDays: number;
     instituteName: string;
@@ -164,9 +203,21 @@ export interface IDatabaseAdapter {
 // ============================================================
 // 1. Primary MongoDB + Mongoose Database Implementation
 // ============================================================
+function mapUser(doc: UserDoc): IUser {
+  return {
+    _id: doc._id.toString(),
+    name: doc.name,
+    mobileNo: doc.mobileNo,
+    passwordHash: doc.passwordHash,
+    createdAt: doc.createdAt.toISOString(),
+    updatedAt: doc.updatedAt.toISOString()
+  };
+}
+
 function mapProject(doc: ProjectDoc): IProject {
   return {
     _id: doc._id.toString(),
+    userId: doc.userId.toString(),
     name: doc.name,
     totalWorkingDays: doc.totalWorkingDays,
     instituteName: doc.instituteName || '',
@@ -181,6 +232,7 @@ function mapProject(doc: ProjectDoc): IProject {
 function mapSubject(doc: SubjectDoc): ISubject {
   return {
     _id: doc._id.toString(),
+    userId: doc.userId.toString(),
     projectId: doc.projectId.toString(),
     name: doc.name,
     totalMarks: doc.totalMarks,
@@ -193,6 +245,7 @@ function mapSubject(doc: SubjectDoc): ISubject {
 function mapStudent(doc: StudentDoc): IStudent {
   return {
     _id: doc._id.toString(),
+    userId: doc.userId.toString(),
     projectId: doc.projectId.toString(),
     name: doc.name,
     rollNo: doc.rollNo || '',
@@ -210,6 +263,7 @@ function mapStudent(doc: StudentDoc): IStudent {
 function mapMarkEntry(doc: MarkEntryDoc): IMarkEntry {
   return {
     _id: doc._id.toString(),
+    userId: doc.userId.toString(),
     projectId: doc.projectId.toString(),
     studentId: doc.studentId.toString(),
     subjectId: doc.subjectId.toString(),
@@ -225,22 +279,57 @@ class MongoDatabase implements IDatabaseAdapter {
     return mongoose.Types.ObjectId.isValid(id);
   }
 
+  // --- USERS ---
+  async getUserById(id: string): Promise<IUser | null> {
+    if (!this.isValidId(id)) return null;
+    const doc = await UserModel.findById(id);
+    return doc ? mapUser(doc) : null;
+  }
+
+  async getUserByMobileNo(mobileNo: string): Promise<IUser | null> {
+    const doc = await UserModel.findOne({ mobileNo });
+    return doc ? mapUser(doc) : null;
+  }
+
+  async createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser> {
+    try {
+      const doc = await UserModel.create({
+        name: name.trim(),
+        mobileNo: mobileNo.trim(),
+        passwordHash
+      });
+      return mapUser(doc);
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        throw new Error('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি একাউন্ট তৈরি করা আছে।');
+      }
+      throw err;
+    }
+  }
+
   // --- PROJECTS ---
-  async getProjects(): Promise<IProject[]> {
-    const docs = await ProjectModel.find().sort({ createdAt: -1 });
+  async getProjects(userId: string): Promise<IProject[]> {
+    if (!this.isValidId(userId)) return [];
+    const docs = await ProjectModel.find({ userId }).sort({ createdAt: -1 });
     return docs.map(mapProject);
   }
 
-  async getProjectById(id: string): Promise<IProject | null> {
-    if (!this.isValidId(id)) return null;
-    const doc = await ProjectModel.findById(id);
+  async getProjectById(id: string, userId: string): Promise<IProject | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const doc = await ProjectModel.findOne({ _id: id, userId });
     return doc ? mapProject(doc) : null;
   }
 
-  async createProject(name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject> {
+  async createProject(userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject> {
+    if (!this.isValidId(userId)) throw new Error('অবৈধ ব্যবহারকারী।');
+    const workingDays = Number(totalWorkingDays);
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      throw new Error('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
+    }
     const doc = await ProjectModel.create({
+      userId,
       name: name.trim(),
-      totalWorkingDays: Number(totalWorkingDays),
+      totalWorkingDays: workingDays,
       instituteName: (meta?.instituteName || '').trim(),
       examName: (meta?.examName || '').trim(),
       className: (meta?.className || '').trim(),
@@ -249,11 +338,17 @@ class MongoDatabase implements IDatabaseAdapter {
     return mapProject(doc);
   }
 
-  async updateProject(id: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null> {
-    if (!this.isValidId(id)) return null;
-    const workingDays = Number(totalWorkingDays);
+  async updateProject(id: string, userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const existing = await ProjectModel.findOne({ _id: id, userId });
+    if (!existing) return null;
 
-    const students = await StudentModel.find({ projectId: id }, { totalAttendance: 1 });
+    const workingDays = Number(totalWorkingDays);
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      throw new Error('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
+    }
+
+    const students = await StudentModel.find({ projectId: id, userId }, { totalAttendance: 1 });
     const maxAttendance = students.reduce((max, s) => Math.max(max, Number(s.totalAttendance ?? 0)), 0);
     if (workingDays < maxAttendance) {
       throw new Error(`মোট কার্যদিবস বিদ্যমান শিক্ষার্থীর সর্বোচ্চ উপস্থিতি (${maxAttendance} দিন)-এর কম হতে পারবে না।`);
@@ -270,49 +365,55 @@ class MongoDatabase implements IDatabaseAdapter {
       if (meta.sectionName !== undefined) updateFields.sectionName = meta.sectionName.trim();
     }
 
-    const updated = await ProjectModel.findByIdAndUpdate(
-      id,
+    const updated = await ProjectModel.findOneAndUpdate(
+      { _id: id, userId },
       updateFields,
       { new: true, runValidators: true }
     );
     return updated ? mapProject(updated) : null;
   }
 
-  async deleteProject(id: string): Promise<boolean> {
-    if (!this.isValidId(id)) return false;
-    const deleted = await ProjectModel.findByIdAndDelete(id);
+  async deleteProject(id: string, userId: string): Promise<boolean> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return false;
+    const deleted = await ProjectModel.findOneAndDelete({ _id: id, userId });
     if (!deleted) return false;
     await Promise.all([
-      SubjectModel.deleteMany({ projectId: id }),
-      StudentModel.deleteMany({ projectId: id }),
-      MarkEntryModel.deleteMany({ projectId: id })
+      SubjectModel.deleteMany({ projectId: id, userId }),
+      StudentModel.deleteMany({ projectId: id, userId }),
+      MarkEntryModel.deleteMany({ projectId: id, userId })
     ]);
     return true;
   }
 
   // --- SUBJECTS ---
-  async getSubjects(projectId: string): Promise<ISubject[]> {
-    if (!this.isValidId(projectId)) return [];
-    const docs = await SubjectModel.find({ projectId }).sort({ createdAt: 1 });
+  async getSubjects(projectId: string, userId: string): Promise<ISubject[]> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) return [];
+    const docs = await SubjectModel.find({ projectId, userId }).sort({ createdAt: 1 });
     return docs.map(mapSubject);
   }
 
-  async getSubjectById(id: string): Promise<ISubject | null> {
-    if (!this.isValidId(id)) return null;
-    const doc = await SubjectModel.findById(id);
+  async getSubjectById(id: string, userId: string): Promise<ISubject | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const doc = await SubjectModel.findOne({ _id: id, userId });
     return doc ? mapSubject(doc) : null;
   }
 
-  async createSubject(projectId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
-    if (!this.isValidId(projectId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
+  async createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
+    const projectExists = await ProjectModel.exists({ _id: projectId, userId });
+    if (!projectExists) {
+      throw new Error('প্রজেক্ট পাওয়া যায়নি।');
+    }
+
     const trimmedName = name.trim();
-    const existing = await SubjectModel.find({ projectId });
+    const existing = await SubjectModel.find({ projectId, userId });
     const duplicate = existing.some(s => s.name.toLowerCase() === trimmedName.toLowerCase());
     if (duplicate) {
       throw new Error('এই প্রজেক্টে এই বিষয়ের নাম ইতিমধ্যে রয়েছে।');
     }
 
     const doc = await SubjectModel.create({
+      userId,
       projectId,
       name: trimmedName,
       totalMarks: Number(totalMarks),
@@ -321,57 +422,65 @@ class MongoDatabase implements IDatabaseAdapter {
     return mapSubject(doc);
   }
 
-  async updateSubject(id: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
-    if (!this.isValidId(id)) return null;
-    const subject = await SubjectModel.findById(id);
+  async updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const subject = await SubjectModel.findOne({ _id: id, userId });
     if (!subject) return null;
 
     const trimmedName = name.trim();
-    const others = await SubjectModel.find({ projectId: subject.projectId, _id: { $ne: id } });
+    const others = await SubjectModel.find({ projectId: subject.projectId, userId, _id: { $ne: id } });
     const duplicate = others.some(s => s.name.toLowerCase() === trimmedName.toLowerCase());
     if (duplicate) {
       throw new Error('এই প্রজেক্টে এই বিষয়ের নাম ইতিমধ্যে রয়েছে।');
     }
 
+    const tMarks = Number(totalMarks);
+    const existingMarks = await MarkEntryModel.find({ subjectId: id, userId }, { obtainedMarks: 1 });
+    const maxObtained = existingMarks.reduce((max, m) => Math.max(max, Number(m.obtainedMarks ?? 0)), 0);
+    if (existingMarks.length > 0 && tMarks < maxObtained) {
+      throw new Error(`এই বিষয়ের পূর্ণমান বিদ্যমান সর্বোচ্চ প্রাপ্ত নম্বর (${maxObtained})-এর কম হতে পারবে না।`);
+    }
+
     subject.name = trimmedName;
-    subject.totalMarks = Number(totalMarks);
+    subject.totalMarks = tMarks;
     subject.passMarks = Number(passMarks);
     await subject.save();
     return mapSubject(subject);
   }
 
-  async deleteSubject(id: string): Promise<{ success: boolean; marksCount: number }> {
-    if (!this.isValidId(id)) return { success: false, marksCount: 0 };
-    const subject = await SubjectModel.findById(id);
+  async deleteSubject(id: string, userId: string): Promise<{ success: boolean; marksCount: number }> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return { success: false, marksCount: 0 };
+    const subject = await SubjectModel.findOne({ _id: id, userId });
     if (!subject) return { success: false, marksCount: 0 };
 
-    const marksCount = await MarkEntryModel.countDocuments({ subjectId: id });
+    const marksCount = await MarkEntryModel.countDocuments({ subjectId: id, userId });
     await Promise.all([
-      MarkEntryModel.deleteMany({ subjectId: id }),
+      MarkEntryModel.deleteMany({ subjectId: id, userId }),
       StudentModel.updateMany(
-        { projectId: subject.projectId },
+        { projectId: subject.projectId, userId },
         { $pull: { subjectCodes: { subjectId: new Types.ObjectId(id) } } }
       ),
-      SubjectModel.findByIdAndDelete(id)
+      SubjectModel.findOneAndDelete({ _id: id, userId })
     ]);
     return { success: true, marksCount };
   }
 
   // --- STUDENTS ---
-  async getStudents(projectId: string): Promise<IStudent[]> {
-    if (!this.isValidId(projectId)) return [];
-    const docs = await StudentModel.find({ projectId }).sort({ createdAt: 1 });
+  async getStudents(projectId: string, userId: string): Promise<IStudent[]> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) return [];
+    const docs = await StudentModel.find({ projectId, userId }).sort({ createdAt: 1 });
     return docs.map(mapStudent);
   }
 
-  async getStudentById(id: string): Promise<IStudent | null> {
-    if (!this.isValidId(id)) return null;
-    const doc = await StudentModel.findById(id);
+  async getStudentById(id: string, userId: string): Promise<IStudent | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const doc = await StudentModel.findOne({ _id: id, userId });
     return doc ? mapStudent(doc) : null;
   }
 
   private async validateCodeUniqueness(
     projectId: string,
+    userId: string,
     subjectCodes: { subjectId: string; code: string }[],
     excludeStudentId?: string
   ): Promise<{ isUnique: boolean; duplicateCode?: string }> {
@@ -385,7 +494,7 @@ class MongoDatabase implements IDatabaseAdapter {
       normalizedCodes.add(codeUpper);
     }
 
-    const query: any = { projectId };
+    const query: any = { projectId, userId };
     if (excludeStudentId && this.isValidId(excludeStudentId)) {
       query._id = { $ne: excludeStudentId };
     }
@@ -404,34 +513,44 @@ class MongoDatabase implements IDatabaseAdapter {
 
   async createStudent(
     projectId: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number = 0,
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent> {
-    if (!this.isValidId(projectId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
-    const project = await ProjectModel.findById(projectId);
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
+    const project = await ProjectModel.findOne({ _id: projectId, userId });
     if (!project) throw new Error('প্রজেক্ট পাওয়া যায়নি।');
 
     const attendanceNum = Number(totalAttendance ?? 0);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      throw new Error('মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।');
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      throw new Error('মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
     }
     if (attendanceNum > project.totalWorkingDays) {
       throw new Error(`শিক্ষার্থীর মোট উপস্থিতি প্রজেক্টের মোট কার্যদিবস (${project.totalWorkingDays} দিন)-এর বেশি হতে পারবে না।`);
     }
 
-    const cleanCodes = subjectCodes.map(sc => ({
-      subjectId: sc.subjectId,
-      code: sc.code.trim()
-    }));
+    const projectSubjects = await SubjectModel.find({ projectId, userId }, { _id: 1 });
+    const validSubjectIds = new Set(projectSubjects.map(s => s._id.toString()));
 
-    const check = await this.validateCodeUniqueness(projectId, cleanCodes);
+    const cleanCodes = subjectCodes.map(sc => {
+      if (!this.isValidId(sc.subjectId) || !validSubjectIds.has(sc.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      return {
+        subjectId: sc.subjectId,
+        code: sc.code.trim()
+      };
+    });
+
+    const check = await this.validateCodeUniqueness(projectId, userId, cleanCodes);
     if (!check.isUnique) {
       throw new Error(`কোড "${check.duplicateCode}" ইতিমধ্যে এই প্রজেক্টের অন্য কোনো শিক্ষার্থী বা বিষয়ে ব্যবহার করা হয়েছে।`);
     }
 
     const doc = await StudentModel.create({
+      userId,
       projectId,
       name: name.trim(),
       rollNo: (meta?.rollNo || '').trim(),
@@ -447,32 +566,41 @@ class MongoDatabase implements IDatabaseAdapter {
 
   async updateStudent(
     id: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number = 0,
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent | null> {
-    if (!this.isValidId(id)) return null;
-    const student = await StudentModel.findById(id);
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const student = await StudentModel.findOne({ _id: id, userId });
     if (!student) return null;
 
-    const project = await ProjectModel.findById(student.projectId);
+    const project = await ProjectModel.findOne({ _id: student.projectId, userId });
     if (!project) throw new Error('প্রজেক্ট পাওয়া যায়নি।');
 
     const attendanceNum = Number(totalAttendance ?? 0);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      throw new Error('মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।');
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      throw new Error('মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
     }
     if (attendanceNum > project.totalWorkingDays) {
       throw new Error(`শিক্ষার্থীর মোট উপস্থিতি প্রজেক্টের মোট কার্যদিবস (${project.totalWorkingDays} দিন)-এর বেশি হতে পারবে না।`);
     }
 
-    const cleanCodes = subjectCodes.map(sc => ({
-      subjectId: sc.subjectId,
-      code: sc.code.trim()
-    }));
+    const projectSubjects = await SubjectModel.find({ projectId: student.projectId, userId }, { _id: 1 });
+    const validSubjectIds = new Set(projectSubjects.map(s => s._id.toString()));
 
-    const check = await this.validateCodeUniqueness(student.projectId.toString(), cleanCodes, id);
+    const cleanCodes = subjectCodes.map(sc => {
+      if (!this.isValidId(sc.subjectId) || !validSubjectIds.has(sc.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      return {
+        subjectId: sc.subjectId,
+        code: sc.code.trim()
+      };
+    });
+
+    const check = await this.validateCodeUniqueness(student.projectId.toString(), userId, cleanCodes, id);
     if (!check.isUnique) {
       throw new Error(`কোড "${check.duplicateCode}" ইতিমধ্যে এই প্রজেক্টের অন্য কোনো শিক্ষার্থী বা বিষয়ে ব্যবহার করা হয়েছে।`);
     }
@@ -482,7 +610,7 @@ class MongoDatabase implements IDatabaseAdapter {
       const oldSc = student.subjectCodes.find(o => o.subjectId.toString() === newSc.subjectId);
       if (oldSc && oldSc.code.trim() !== newSc.code.trim()) {
         await MarkEntryModel.updateMany(
-          { studentId: student._id, subjectId: new Types.ObjectId(newSc.subjectId) },
+          { studentId: student._id, userId, subjectId: new Types.ObjectId(newSc.subjectId) },
           { $set: { kataCode: newSc.code.trim() } }
         );
       }
@@ -500,33 +628,37 @@ class MongoDatabase implements IDatabaseAdapter {
     return mapStudent(student);
   }
 
-  async deleteStudent(id: string): Promise<boolean> {
-    if (!this.isValidId(id)) return false;
-    const deleted = await StudentModel.findByIdAndDelete(id);
+  async deleteStudent(id: string, userId: string): Promise<boolean> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return false;
+    const deleted = await StudentModel.findOneAndDelete({ _id: id, userId });
     if (!deleted) return false;
-    await MarkEntryModel.deleteMany({ studentId: id });
+    await MarkEntryModel.deleteMany({ studentId: id, userId });
     return true;
   }
 
   // --- KATA CODE IDENTIFICATION ---
-  async identifyKataCode(projectId: string, code: string): Promise<{
+  async identifyKataCode(projectId: string, userId: string, code: string): Promise<{
     student: IStudent;
     subject: ISubject;
     isAlreadyEntered: boolean;
     existingMark?: IMarkEntry;
   } | null> {
-    if (!this.isValidId(projectId)) return null;
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) return null;
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) return null;
 
-    const students = await StudentModel.find({ projectId });
+    const students = await StudentModel.find({ projectId, userId });
     for (const student of students) {
       const match = student.subjectCodes.find(sc => sc.code.trim().toUpperCase() === cleanCode);
       if (match) {
-        const subject = await SubjectModel.findOne({ _id: match.subjectId, projectId });
+        const subject = await SubjectModel.findOne({ _id: match.subjectId, projectId, userId });
         if (subject) {
-          const entries = await MarkEntryModel.find({ projectId });
-          const existingMark = entries.find(m => m.kataCode.trim().toUpperCase() === cleanCode);
+          const existingMark = await MarkEntryModel.findOne({
+            projectId,
+            userId,
+            studentId: student._id,
+            subjectId: subject._id
+          });
           return {
             student: mapStudent(student),
             subject: mapSubject(subject),
@@ -540,21 +672,22 @@ class MongoDatabase implements IDatabaseAdapter {
   }
 
   // --- MARK ENTRIES ---
-  async getMarkEntries(projectId: string): Promise<IMarkEntry[]> {
-    if (!this.isValidId(projectId)) return [];
-    const docs = await MarkEntryModel.find({ projectId }).sort({ createdAt: -1 });
+  async getMarkEntries(projectId: string, userId: string): Promise<IMarkEntry[]> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) return [];
+    const docs = await MarkEntryModel.find({ projectId, userId }).sort({ createdAt: -1 });
     return docs.map(mapMarkEntry);
   }
 
-  async getMarkEntryById(id: string): Promise<IMarkEntry | null> {
-    if (!this.isValidId(id)) return null;
-    const doc = await MarkEntryModel.findById(id);
+  async getMarkEntryById(id: string, userId: string): Promise<IMarkEntry | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const doc = await MarkEntryModel.findOne({ _id: id, userId });
     return doc ? mapMarkEntry(doc) : null;
   }
 
-  async createMarkEntry(projectId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry> {
+  async createMarkEntry(projectId: string, userId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
     const cleanCode = kataCode.trim();
-    const ident = await this.identifyKataCode(projectId, cleanCode);
+    const ident = await this.identifyKataCode(projectId, userId, cleanCode);
     if (!ident) {
       throw new Error('এই কোডের কোনো শিক্ষার্থী বা বিষয় পাওয়া যায়নি।');
     }
@@ -572,22 +705,30 @@ class MongoDatabase implements IDatabaseAdapter {
       throw new Error(`প্রাপ্ত নম্বর বিষয়ের পূর্ণমান (${ident.subject.totalMarks})-এর বেশি হতে পারবে না।`);
     }
 
-    const doc = await MarkEntryModel.create({
-      projectId,
-      studentId: ident.student._id,
-      subjectId: ident.subject._id,
-      kataCode: cleanCode,
-      obtainedMarks: marksNum
-    });
-    return mapMarkEntry(doc);
+    try {
+      const doc = await MarkEntryModel.create({
+        userId,
+        projectId,
+        studentId: ident.student._id,
+        subjectId: ident.subject._id,
+        kataCode: cleanCode,
+        obtainedMarks: marksNum
+      });
+      return mapMarkEntry(doc);
+    } catch (err: any) {
+      if (err?.code === 11000) {
+        throw new Error('এই খাতার কোডের নম্বর ইতিমধ্যে এন্ট্রি করা হয়েছে।');
+      }
+      throw err;
+    }
   }
 
-  async updateMarkEntry(id: string, obtainedMarks: number): Promise<IMarkEntry | null> {
-    if (!this.isValidId(id)) return null;
-    const entry = await MarkEntryModel.findById(id);
+  async updateMarkEntry(id: string, userId: string, obtainedMarks: number): Promise<IMarkEntry | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const entry = await MarkEntryModel.findOne({ _id: id, userId });
     if (!entry) return null;
 
-    const subject = await SubjectModel.findById(entry.subjectId);
+    const subject = await SubjectModel.findOne({ _id: entry.subjectId, userId });
     if (!subject) {
       throw new Error('সংশ্লিষ্ট বিষয় পাওয়া যায়নি।');
     }
@@ -606,20 +747,20 @@ class MongoDatabase implements IDatabaseAdapter {
     return mapMarkEntry(entry);
   }
 
-  async deleteMarkEntry(id: string): Promise<boolean> {
-    if (!this.isValidId(id)) return false;
-    const deleted = await MarkEntryModel.findByIdAndDelete(id);
+  async deleteMarkEntry(id: string, userId: string): Promise<boolean> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return false;
+    const deleted = await MarkEntryModel.findOneAndDelete({ _id: id, userId });
     return !!deleted;
   }
 
-  async getProjectOverview(projectId: string) {
-    const project = await this.getProjectById(projectId);
+  async getProjectOverview(projectId: string, userId: string) {
+    const project = await this.getProjectById(projectId, userId);
     if (!project) return null;
 
     const [totalSubjects, totalStudents, totalMarkEntries] = await Promise.all([
-      SubjectModel.countDocuments({ projectId }),
-      StudentModel.countDocuments({ projectId }),
-      MarkEntryModel.countDocuments({ projectId })
+      SubjectModel.countDocuments({ projectId, userId }),
+      StudentModel.countDocuments({ projectId, userId }),
+      MarkEntryModel.countDocuments({ projectId, userId })
     ]);
 
     return {
@@ -643,6 +784,7 @@ const DB_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'database.json');
 
 interface DatabaseData {
+  users: IUser[];
   projects: IProject[];
   subjects: ISubject[];
   students: IStudent[];
@@ -655,6 +797,7 @@ function generateId(): string {
 
 class JsonDatabase implements IDatabaseAdapter {
   private data: DatabaseData = {
+    users: [],
     projects: [],
     subjects: [],
     students: [],
@@ -673,6 +816,7 @@ class JsonDatabase implements IDatabaseAdapter {
       if (fs.existsSync(DB_FILE)) {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
         this.data = JSON.parse(raw);
+        if (!this.data.users) this.data.users = [];
         if (!this.data.projects) this.data.projects = [];
         if (!this.data.subjects) this.data.subjects = [];
         if (!this.data.students) this.data.students = [];
@@ -696,8 +840,42 @@ class JsonDatabase implements IDatabaseAdapter {
     }
   }
 
-  async getProjects(): Promise<IProject[]> {
-    return [...this.data.projects]
+  // --- USERS ---
+  async getUserById(id: string): Promise<IUser | null> {
+    const user = this.data.users.find(u => u._id === id);
+    return user ? { ...user } : null;
+  }
+
+  async getUserByMobileNo(mobileNo: string): Promise<IUser | null> {
+    const user = this.data.users.find(u => u.mobileNo === mobileNo);
+    return user ? { ...user } : null;
+  }
+
+  async createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser> {
+    const cleanMobile = mobileNo.trim();
+    const exists = this.data.users.some(u => u.mobileNo === cleanMobile);
+    if (exists) {
+      throw new Error('এই মোবাইল নম্বর দিয়ে ইতিমধ্যে একটি একাউন্ট তৈরি করা আছে।');
+    }
+
+    const now = new Date().toISOString();
+    const newUser: IUser = {
+      _id: generateId(),
+      name: name.trim(),
+      mobileNo: cleanMobile,
+      passwordHash,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.data.users.push(newUser);
+    this.save();
+    return { ...newUser };
+  }
+
+  // --- PROJECTS ---
+  async getProjects(userId: string): Promise<IProject[]> {
+    return this.data.projects
+      .filter(p => p.userId === userId)
       .map(p => ({
         ...p,
         instituteName: p.instituteName || '',
@@ -708,8 +886,8 @@ class JsonDatabase implements IDatabaseAdapter {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
-  async getProjectById(id: string): Promise<IProject | null> {
-    const project = this.data.projects.find(p => p._id === id);
+  async getProjectById(id: string, userId: string): Promise<IProject | null> {
+    const project = this.data.projects.find(p => p._id === id && p.userId === userId);
     return project
       ? {
           ...project,
@@ -721,12 +899,17 @@ class JsonDatabase implements IDatabaseAdapter {
       : null;
   }
 
-  async createProject(name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject> {
+  async createProject(userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject> {
+    const workingDays = Number(totalWorkingDays);
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      throw new Error('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
+    }
     const now = new Date().toISOString();
     const newProject: IProject = {
       _id: generateId(),
+      userId,
       name: name.trim(),
-      totalWorkingDays: Number(totalWorkingDays),
+      totalWorkingDays: workingDays,
       instituteName: (meta?.instituteName || '').trim(),
       examName: (meta?.examName || '').trim(),
       className: (meta?.className || '').trim(),
@@ -739,13 +922,16 @@ class JsonDatabase implements IDatabaseAdapter {
     return newProject;
   }
 
-  async updateProject(id: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null> {
-    const index = this.data.projects.findIndex(p => p._id === id);
+  async updateProject(id: string, userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null> {
+    const index = this.data.projects.findIndex(p => p._id === id && p.userId === userId);
     if (index === -1) return null;
 
     const workingDays = Number(totalWorkingDays);
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      throw new Error('মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
+    }
     const maxAttendance = this.data.students
-      .filter(s => s.projectId === id)
+      .filter(s => s.projectId === id && s.userId === userId)
       .reduce((max, s) => Math.max(max, Number(s.totalAttendance ?? 0)), 0);
 
     if (workingDays < maxAttendance) {
@@ -771,31 +957,39 @@ class JsonDatabase implements IDatabaseAdapter {
     };
   }
 
-  async deleteProject(id: string): Promise<boolean> {
+  async deleteProject(id: string, userId: string): Promise<boolean> {
     const initialLen = this.data.projects.length;
-    this.data.projects = this.data.projects.filter(p => p._id !== id);
-    this.data.subjects = this.data.subjects.filter(s => s.projectId !== id);
-    this.data.students = this.data.students.filter(s => s.projectId !== id);
-    this.data.markEntries = this.data.markEntries.filter(m => m.projectId !== id);
+    this.data.projects = this.data.projects.filter(p => !(p._id === id && p.userId === userId));
+    if (this.data.projects.length === initialLen) return false;
+
+    this.data.subjects = this.data.subjects.filter(s => !(s.projectId === id && s.userId === userId));
+    this.data.students = this.data.students.filter(s => !(s.projectId === id && s.userId === userId));
+    this.data.markEntries = this.data.markEntries.filter(m => !(m.projectId === id && m.userId === userId));
     this.save();
-    return this.data.projects.length < initialLen;
+    return true;
   }
 
-  async getSubjects(projectId: string): Promise<ISubject[]> {
+  // --- SUBJECTS ---
+  async getSubjects(projectId: string, userId: string): Promise<ISubject[]> {
     return this.data.subjects
-      .filter(s => s.projectId === projectId)
+      .filter(s => s.projectId === projectId && s.userId === userId)
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   }
 
-  async getSubjectById(id: string): Promise<ISubject | null> {
-    const sub = this.data.subjects.find(s => s._id === id);
+  async getSubjectById(id: string, userId: string): Promise<ISubject | null> {
+    const sub = this.data.subjects.find(s => s._id === id && s.userId === userId);
     return sub ? { ...sub } : null;
   }
 
-  async createSubject(projectId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
+  async createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
+    const project = this.data.projects.find(p => p._id === projectId && p.userId === userId);
+    if (!project) {
+      throw new Error('প্রজেক্ট পাওয়া যায়নি।');
+    }
+
     const trimmedName = name.trim();
     const exists = this.data.subjects.some(
-      s => s.projectId === projectId && s.name.toLowerCase() === trimmedName.toLowerCase()
+      s => s.projectId === projectId && s.userId === userId && s.name.toLowerCase() === trimmedName.toLowerCase()
     );
     if (exists) {
       throw new Error('এই প্রজেক্টে এই বিষয়ের নাম ইতিমধ্যে রয়েছে।');
@@ -804,6 +998,7 @@ class JsonDatabase implements IDatabaseAdapter {
     const now = new Date().toISOString();
     const newSubject: ISubject = {
       _id: generateId(),
+      userId,
       projectId,
       name: trimmedName,
       totalMarks: Number(totalMarks),
@@ -816,46 +1011,56 @@ class JsonDatabase implements IDatabaseAdapter {
     return newSubject;
   }
 
-  async updateSubject(id: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
-    const index = this.data.subjects.findIndex(s => s._id === id);
+  async updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
+    const index = this.data.subjects.findIndex(s => s._id === id && s.userId === userId);
     if (index === -1) return null;
 
     const subject = this.data.subjects[index];
     const trimmedName = name.trim();
 
     const exists = this.data.subjects.some(
-      s => s._id !== id && s.projectId === subject.projectId && s.name.toLowerCase() === trimmedName.toLowerCase()
+      s => s._id !== id && s.projectId === subject.projectId && s.userId === userId && s.name.toLowerCase() === trimmedName.toLowerCase()
     );
     if (exists) {
       throw new Error('এই প্রজেক্টে এই বিষয়ের নাম ইতিমধ্যে রয়েছে।');
     }
 
+    const tMarks = Number(totalMarks);
+    const existingMarks = this.data.markEntries.filter(m => m.subjectId === id && m.userId === userId);
+    const maxObtained = existingMarks.reduce((max, m) => Math.max(max, Number(m.obtainedMarks ?? 0)), 0);
+    if (existingMarks.length > 0 && tMarks < maxObtained) {
+      throw new Error(`এই বিষয়ের পূর্ণমান বিদ্যমান সর্বোচ্চ প্রাপ্ত নম্বর (${maxObtained})-এর কম হতে পারবে না।`);
+    }
+
     subject.name = trimmedName;
-    subject.totalMarks = Number(totalMarks);
+    subject.totalMarks = tMarks;
     subject.passMarks = Number(passMarks);
     subject.updatedAt = new Date().toISOString();
     this.save();
     return { ...subject };
   }
 
-  async deleteSubject(id: string): Promise<{ success: boolean; marksCount: number }> {
-    const exists = this.data.subjects.some(s => s._id === id);
+  async deleteSubject(id: string, userId: string): Promise<{ success: boolean; marksCount: number }> {
+    const exists = this.data.subjects.some(s => s._id === id && s.userId === userId);
     if (!exists) {
       return { success: false, marksCount: 0 };
     }
-    const marksCount = this.data.markEntries.filter(m => m.subjectId === id).length;
-    this.data.markEntries = this.data.markEntries.filter(m => m.subjectId !== id);
+    const marksCount = this.data.markEntries.filter(m => m.subjectId === id && m.userId === userId).length;
+    this.data.markEntries = this.data.markEntries.filter(m => !(m.subjectId === id && m.userId === userId));
     this.data.students.forEach(student => {
-      student.subjectCodes = student.subjectCodes.filter(sc => sc.subjectId !== id);
+      if (student.userId === userId) {
+        student.subjectCodes = student.subjectCodes.filter(sc => sc.subjectId !== id);
+      }
     });
-    this.data.subjects = this.data.subjects.filter(s => s._id !== id);
+    this.data.subjects = this.data.subjects.filter(s => !(s._id === id && s.userId === userId));
     this.save();
     return { success: true, marksCount };
   }
 
-  async getStudents(projectId: string): Promise<IStudent[]> {
+  // --- STUDENTS ---
+  async getStudents(projectId: string, userId: string): Promise<IStudent[]> {
     return this.data.students
-      .filter(s => s.projectId === projectId)
+      .filter(s => s.projectId === projectId && s.userId === userId)
       .map(s => ({
         ...s,
         rollNo: s.rollNo || '',
@@ -865,8 +1070,8 @@ class JsonDatabase implements IDatabaseAdapter {
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   }
 
-  async getStudentById(id: string): Promise<IStudent | null> {
-    const student = this.data.students.find(s => s._id === id);
+  async getStudentById(id: string, userId: string): Promise<IStudent | null> {
+    const student = this.data.students.find(s => s._id === id && s.userId === userId);
     return student
       ? {
           ...student,
@@ -879,6 +1084,7 @@ class JsonDatabase implements IDatabaseAdapter {
 
   async validateCodeUniqueness(
     projectId: string,
+    userId: string,
     subjectCodes: { subjectId: string; code: string }[],
     excludeStudentId?: string
   ): Promise<{ isUnique: boolean; duplicateCode?: string }> {
@@ -893,7 +1099,7 @@ class JsonDatabase implements IDatabaseAdapter {
     }
 
     const existingStudents = this.data.students.filter(
-      s => s.projectId === projectId && s._id !== excludeStudentId
+      s => s.projectId === projectId && s.userId === userId && s._id !== excludeStudentId
     );
 
     for (const student of existingStudents) {
@@ -910,31 +1116,40 @@ class JsonDatabase implements IDatabaseAdapter {
 
   async createStudent(
     projectId: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number = 0,
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent> {
-    const project = this.data.projects.find(p => p._id === projectId);
+    const project = this.data.projects.find(p => p._id === projectId && p.userId === userId);
     if (!project) {
       throw new Error('প্রজেক্ট পাওয়া যায়নি।');
     }
 
     const attendanceNum = Number(totalAttendance ?? 0);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      throw new Error('মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।');
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      throw new Error('মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
     }
     if (attendanceNum > project.totalWorkingDays) {
       throw new Error(`শিক্ষার্থীর মোট উপস্থিতি প্রজেক্টের মোট কার্যদিবস (${project.totalWorkingDays} দিন)-এর বেশি হতে পারবে না।`);
     }
 
     const trimmedName = name.trim();
-    const cleanCodes = subjectCodes.map(sc => ({
-      subjectId: sc.subjectId,
-      code: sc.code.trim()
-    }));
+    const validSubjectIds = new Set(
+      this.data.subjects.filter(s => s.projectId === projectId && s.userId === userId).map(s => s._id)
+    );
+    const cleanCodes = subjectCodes.map(sc => {
+      if (!validSubjectIds.has(sc.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      return {
+        subjectId: sc.subjectId,
+        code: sc.code.trim()
+      };
+    });
 
-    const check = await this.validateCodeUniqueness(projectId, cleanCodes);
+    const check = await this.validateCodeUniqueness(projectId, userId, cleanCodes);
     if (!check.isUnique) {
       throw new Error(`কোড "${check.duplicateCode}" ইতিমধ্যে এই প্রজেক্টের অন্য কোনো শিক্ষার্থী বা বিষয়ে ব্যবহার করা হয়েছে।`);
     }
@@ -942,6 +1157,7 @@ class JsonDatabase implements IDatabaseAdapter {
     const now = new Date().toISOString();
     const newStudent: IStudent = {
       _id: generateId(),
+      userId,
       projectId,
       name: trimmedName,
       rollNo: (meta?.rollNo || '').trim(),
@@ -959,34 +1175,43 @@ class JsonDatabase implements IDatabaseAdapter {
 
   async updateStudent(
     id: string,
+    userId: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number = 0,
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent | null> {
-    const index = this.data.students.findIndex(s => s._id === id);
+    const index = this.data.students.findIndex(s => s._id === id && s.userId === userId);
     if (index === -1) return null;
 
     const student = this.data.students[index];
-    const project = this.data.projects.find(p => p._id === student.projectId);
+    const project = this.data.projects.find(p => p._id === student.projectId && p.userId === userId);
     if (!project) {
       throw new Error('প্রজেক্ট পাওয়া যায়নি।');
     }
 
     const attendanceNum = Number(totalAttendance ?? 0);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      throw new Error('মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।');
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      throw new Error('মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।');
     }
     if (attendanceNum > project.totalWorkingDays) {
       throw new Error(`শিক্ষার্থীর মোট উপস্থিতি প্রজেক্টের মোট কার্যদিবস (${project.totalWorkingDays} দিন)-এর বেশি হতে পারবে না।`);
     }
 
-    const cleanCodes = subjectCodes.map(sc => ({
-      subjectId: sc.subjectId,
-      code: sc.code.trim()
-    }));
+    const validSubjectIds = new Set(
+      this.data.subjects.filter(s => s.projectId === student.projectId && s.userId === userId).map(s => s._id)
+    );
+    const cleanCodes = subjectCodes.map(sc => {
+      if (!validSubjectIds.has(sc.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      return {
+        subjectId: sc.subjectId,
+        code: sc.code.trim()
+      };
+    });
 
-    const check = await this.validateCodeUniqueness(student.projectId, cleanCodes, id);
+    const check = await this.validateCodeUniqueness(student.projectId, userId, cleanCodes, id);
     if (!check.isUnique) {
       throw new Error(`কোড "${check.duplicateCode}" ইতিমধ্যে এই প্রজেক্টের অন্য কোনো শিক্ষার্থী বা বিষয়ে ব্যবহার করা হয়েছে।`);
     }
@@ -999,7 +1224,7 @@ class JsonDatabase implements IDatabaseAdapter {
       const oldSc = student.subjectCodes.find(o => o.subjectId === newSc.subjectId);
       if (oldSc && oldSc.code.trim() !== newSc.code.trim()) {
         const mark = this.data.markEntries.find(
-          m => m.studentId === id && m.subjectId === newSc.subjectId
+          m => m.studentId === id && m.userId === userId && m.subjectId === newSc.subjectId
         );
         if (mark) {
           mark.kataCode = newSc.code.trim();
@@ -1014,15 +1239,17 @@ class JsonDatabase implements IDatabaseAdapter {
     return { ...student };
   }
 
-  async deleteStudent(id: string): Promise<boolean> {
+  async deleteStudent(id: string, userId: string): Promise<boolean> {
     const initialLen = this.data.students.length;
-    this.data.students = this.data.students.filter(s => s._id !== id);
-    this.data.markEntries = this.data.markEntries.filter(m => m.studentId !== id);
+    this.data.students = this.data.students.filter(s => !(s._id === id && s.userId === userId));
+    if (this.data.students.length === initialLen) return false;
+    this.data.markEntries = this.data.markEntries.filter(m => !(m.studentId === id && m.userId === userId));
     this.save();
-    return this.data.students.length < initialLen;
+    return true;
   }
 
-  async identifyKataCode(projectId: string, code: string): Promise<{
+  // --- KATA CODE IDENTIFICATION ---
+  async identifyKataCode(projectId: string, userId: string, code: string): Promise<{
     student: IStudent;
     subject: ISubject;
     isAlreadyEntered: boolean;
@@ -1031,14 +1258,20 @@ class JsonDatabase implements IDatabaseAdapter {
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) return null;
 
-    const students = this.data.students.filter(s => s.projectId === projectId);
+    const students = this.data.students.filter(s => s.projectId === projectId && s.userId === userId);
     for (const student of students) {
       const match = student.subjectCodes.find(sc => sc.code.trim().toUpperCase() === cleanCode);
       if (match) {
-        const subject = this.data.subjects.find(s => s._id === match.subjectId && s.projectId === projectId);
+        const subject = this.data.subjects.find(
+          s => s._id === match.subjectId && s.projectId === projectId && s.userId === userId
+        );
         if (subject) {
           const existingMark = this.data.markEntries.find(
-            m => m.projectId === projectId && m.kataCode.trim().toUpperCase() === cleanCode
+            m =>
+              m.projectId === projectId &&
+              m.userId === userId &&
+              m.studentId === student._id &&
+              m.subjectId === subject._id
           );
           return {
             student: { ...student, totalAttendance: Number(student.totalAttendance ?? 0) },
@@ -1052,25 +1285,31 @@ class JsonDatabase implements IDatabaseAdapter {
     return null;
   }
 
-  async getMarkEntries(projectId: string): Promise<IMarkEntry[]> {
+  // --- MARK ENTRIES ---
+  async getMarkEntries(projectId: string, userId: string): Promise<IMarkEntry[]> {
     return this.data.markEntries
-      .filter(m => m.projectId === projectId)
+      .filter(m => m.projectId === projectId && m.userId === userId)
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
-  async getMarkEntryById(id: string): Promise<IMarkEntry | null> {
-    const mark = this.data.markEntries.find(m => m._id === id);
+  async getMarkEntryById(id: string, userId: string): Promise<IMarkEntry | null> {
+    const mark = this.data.markEntries.find(m => m._id === id && m.userId === userId);
     return mark ? { ...mark } : null;
   }
 
-  async createMarkEntry(projectId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry> {
+  async createMarkEntry(projectId: string, userId: string, kataCode: string, obtainedMarks: number): Promise<IMarkEntry> {
     const cleanCode = kataCode.trim();
-    const ident = await this.identifyKataCode(projectId, cleanCode);
+    const ident = await this.identifyKataCode(projectId, userId, cleanCode);
     if (!ident) {
       throw new Error('এই কোডের কোনো শিক্ষার্থী বা বিষয় পাওয়া যায়নি।');
     }
 
-    if (ident.isAlreadyEntered) {
+    if (
+      ident.isAlreadyEntered ||
+      this.data.markEntries.some(
+        m => m.projectId === projectId && m.userId === userId && m.studentId === ident.student._id && m.subjectId === ident.subject._id
+      )
+    ) {
       throw new Error('এই খাতার কোডের নম্বর ইতিমধ্যে এন্ট্রি করা হয়েছে।');
     }
 
@@ -1086,6 +1325,7 @@ class JsonDatabase implements IDatabaseAdapter {
     const now = new Date().toISOString();
     const newEntry: IMarkEntry = {
       _id: generateId(),
+      userId,
       projectId,
       studentId: ident.student._id,
       subjectId: ident.subject._id,
@@ -1100,12 +1340,12 @@ class JsonDatabase implements IDatabaseAdapter {
     return newEntry;
   }
 
-  async updateMarkEntry(id: string, obtainedMarks: number): Promise<IMarkEntry | null> {
-    const index = this.data.markEntries.findIndex(m => m._id === id);
+  async updateMarkEntry(id: string, userId: string, obtainedMarks: number): Promise<IMarkEntry | null> {
+    const index = this.data.markEntries.findIndex(m => m._id === id && m.userId === userId);
     if (index === -1) return null;
 
     const entry = this.data.markEntries[index];
-    const subject = this.data.subjects.find(s => s._id === entry.subjectId);
+    const subject = this.data.subjects.find(s => s._id === entry.subjectId && s.userId === userId);
     if (!subject) {
       throw new Error('সংশ্লিষ্ট বিষয় পাওয়া যায়নি।');
     }
@@ -1125,20 +1365,20 @@ class JsonDatabase implements IDatabaseAdapter {
     return { ...entry };
   }
 
-  async deleteMarkEntry(id: string): Promise<boolean> {
+  async deleteMarkEntry(id: string, userId: string): Promise<boolean> {
     const initialLen = this.data.markEntries.length;
-    this.data.markEntries = this.data.markEntries.filter(m => m._id !== id);
+    this.data.markEntries = this.data.markEntries.filter(m => !(m._id === id && m.userId === userId));
     this.save();
     return this.data.markEntries.length < initialLen;
   }
 
-  async getProjectOverview(projectId: string) {
-    const project = await this.getProjectById(projectId);
+  async getProjectOverview(projectId: string, userId: string) {
+    const project = await this.getProjectById(projectId, userId);
     if (!project) return null;
 
-    const totalSubjects = this.data.subjects.filter(s => s.projectId === projectId).length;
-    const totalStudents = this.data.students.filter(s => s.projectId === projectId).length;
-    const totalMarkEntries = this.data.markEntries.filter(m => m.projectId === projectId).length;
+    const totalSubjects = this.data.subjects.filter(s => s.projectId === projectId && s.userId === userId).length;
+    const totalStudents = this.data.students.filter(s => s.projectId === projectId && s.userId === userId).length;
+    const totalMarkEntries = this.data.markEntries.filter(m => m.projectId === projectId && m.userId === userId).length;
 
     return {
       projectName: project.name,
@@ -1160,23 +1400,57 @@ class JsonDatabase implements IDatabaseAdapter {
 let activeDatabase: IDatabaseAdapter = new JsonDatabase();
 let activeDriver: 'mongodb' | 'json-fallback' = 'json-fallback';
 
+function isLocalTcpReachable(host: string, port: number, timeoutMs = 250): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    let settled = false;
+    const finish = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false));
+    socket.once('error', () => finish(false));
+    socket.connect(port, host);
+  });
+}
+
 export async function connectDatabase(): Promise<void> {
   const configuredUri = process.env.MONGODB_URI?.trim();
   const targetUri = configuredUri || 'mongodb://127.0.0.1:27017/exam_result_system';
 
   try {
+    // Fast pre-check when URI points to a local MongoDB host so we don't trigger ECONNREFUSED errors
+    const localMatch = targetUri.match(/^mongodb:\/\/(?:[^@]+@)?(127\.0\.0\.1|localhost)(?::(\d+))?/i);
+    if (localMatch) {
+      const host = localMatch[1];
+      const port = localMatch[2] ? parseInt(localMatch[2], 10) : 27017;
+      const reachable = await isLocalTcpReachable(host, port);
+      if (!reachable) {
+        activeDatabase = new JsonDatabase();
+        activeDriver = 'json-fallback';
+        console.log('Using local JSON persistence.');
+        return;
+      }
+    } else if (!configuredUri) {
+      activeDatabase = new JsonDatabase();
+      activeDriver = 'json-fallback';
+      console.log('Using local JSON persistence.');
+      return;
+    }
+
+    mongoose.set('bufferCommands', false);
     await mongoose.connect(targetUri, {
-      serverSelectionTimeoutMS: configuredUri ? 5000 : 1500
+      serverSelectionTimeoutMS: 3000
     });
     activeDatabase = new MongoDatabase();
     activeDriver = 'mongodb';
     console.log('Connected to MongoDB via Mongoose.');
-  } catch (err: any) {
-    if (configuredUri) {
-      console.warn(`MongoDB connection failed for MONGODB_URI (${err?.message || err}). Falling back to local JSON persistence.`);
-    } else {
-      console.log('MONGODB_URI not set and no local MongoDB daemon detected. Using local JSON persistence fallback.');
-    }
+  } catch {
+    console.log('Using local JSON persistence.');
     activeDatabase = new JsonDatabase();
     activeDriver = 'json-fallback';
   }

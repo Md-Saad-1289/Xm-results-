@@ -1,13 +1,15 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../db';
+import { AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router({ mergeParams: true });
 
 // GET all subjects for a project
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
-    const subjects = await db.getSubjects(projectId);
+    const subjects = await db.getSubjects(projectId, userId);
     res.json(subjects);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'বিষয় তালিকা লোড করতে ব্যর্থ হয়েছে।' });
@@ -15,10 +17,11 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // POST create subject
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
-    const { name, totalMarks, passMarks } = req.body;
+    const { name, totalMarks, passMarks } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'বিষয়ের নাম অবশ্যই দিতে হবে।' });
@@ -38,7 +41,7 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'পাস নম্বর কখনো পূর্ণমান (Total Marks)-এর বেশি হতে পারবে না।' });
     }
 
-    const newSubject = await db.createSubject(projectId, name, tMarks, pMarks);
+    const newSubject = await db.createSubject(projectId, userId, name, tMarks, pMarks);
     res.status(201).json(newSubject);
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'বিষয় যোগ করতে ব্যর্থ হয়েছে।' });
@@ -46,10 +49,16 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PUT update subject
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const { name, totalMarks, passMarks } = req.body;
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const { name, totalMarks, passMarks } = req.body ?? {};
+
+    const existing = await db.getSubjectById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'বিষয়টি পাওয়া যায়নি।' });
+    }
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'বিষয়ের নাম অবশ্যই দিতে হবে।' });
@@ -69,7 +78,7 @@ router.put('/:id', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'পাস নম্বর কখনো পূর্ণমান (Total Marks)-এর বেশি হতে পারবে না।' });
     }
 
-    const updated = await db.updateSubject(id, name, tMarks, pMarks);
+    const updated = await db.updateSubject(id, userId, name, tMarks, pMarks);
     if (!updated) {
       return res.status(404).json({ error: 'বিষয়টি পাওয়া যায়নি।' });
     }
@@ -80,10 +89,15 @@ router.put('/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE subject
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const result = await db.deleteSubject(id);
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const existing = await db.getSubjectById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'বিষয়টি পাওয়া যায়নি।' });
+    }
+    const result = await db.deleteSubject(id, userId);
     if (!result.success) {
       return res.status(404).json({ error: 'বিষয়টি পাওয়া যায়নি।' });
     }

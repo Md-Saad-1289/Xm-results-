@@ -1,4 +1,6 @@
 import {
+  AuthResponse,
+  AuthUser,
   Project,
   Subject,
   Student,
@@ -9,23 +11,73 @@ import {
   KataIdentification
 } from '../types';
 
+// Keep auth token strictly in memory (never in localStorage/sessionStorage)
+let inMemoryAuthToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setAuthToken(token: string | null): void {
+  inMemoryAuthToken = token;
+}
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    ...(options?.headers as Record<string, string> | undefined)
+  };
+
+  if (inMemoryAuthToken) {
+    headers['Authorization'] = `Bearer ${inMemoryAuthToken}`;
+  }
+
   const res = await fetch(url, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...options?.headers
-    }
+    headers
   });
 
-  const data = await res.json();
+  let data: any = {};
+  try {
+    data = await res.json();
+  } catch {
+    data = {};
+  }
+
   if (!res.ok) {
+    const isAuthAttempt = url.startsWith('/api/auth/login') || url.startsWith('/api/auth/register');
+    if (res.status === 401 && !isAuthAttempt && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     throw new Error(data.error || 'একটি ত্রুটি ঘটেছে। পুনরায় চেষ্টা করুন।');
   }
   return data;
 }
 
 export const api = {
+  // Authentication
+  async register(name: string, mobileNo: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ name, mobileNo, password })
+    });
+  },
+  async login(mobileNo: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ mobileNo, password })
+    });
+  },
+  async getMe(): Promise<{ user: AuthUser }> {
+    return request<{ user: AuthUser }>('/api/auth/me');
+  },
+  async logout(): Promise<{ message: string }> {
+    return request<{ message: string }>('/api/auth/logout', {
+      method: 'POST'
+    });
+  },
+
   // Projects
   async getProjects(): Promise<Project[]> {
     return request<Project[]>('/api/projects');
@@ -121,8 +173,11 @@ export const api = {
   async getMarkEntries(projectId: string): Promise<MarkEntry[]> {
     return request<MarkEntry[]>(`/api/projects/${projectId}/mark-entries`);
   },
-  async identifyKataCode(projectId: string, code: string): Promise<KataIdentification> {
-    return request<KataIdentification>(`/api/projects/${projectId}/mark-entries/identify?code=${encodeURIComponent(code)}`);
+  async identifyKataCode(projectId: string, code: string, signal?: AbortSignal): Promise<KataIdentification> {
+    return request<KataIdentification>(
+      `/api/projects/${projectId}/mark-entries/identify?code=${encodeURIComponent(code)}`,
+      { signal }
+    );
   },
   async createMarkEntry(projectId: string, kataCode: string, obtainedMarks: number): Promise<MarkEntry> {
     return request<MarkEntry>(`/api/projects/${projectId}/mark-entries`, {

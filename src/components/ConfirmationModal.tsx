@@ -8,6 +8,8 @@ interface ConfirmationModalProps {
   confirmLabel?: string;
   cancelLabel?: string;
   isDestructive?: boolean;
+  isLoading?: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -19,6 +21,8 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
   confirmLabel = 'নিশ্চিত করুন',
   cancelLabel = 'বাতিল',
   isDestructive = true,
+  isLoading = false,
+  error = null,
   onConfirm,
   onCancel
 }) => {
@@ -38,24 +42,31 @@ export const ConfirmationModal: React.FC<ConfirmationModalProps> = ({
             <p className="mt-1.5 text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">{message}</p>
           </div>
         </div>
+        {error && (
+          <div className="mt-3 p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs">
+            {error}
+          </div>
+        )}
         <div className="mt-6 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5 sm:gap-3">
           <button
             type="button"
+            disabled={isLoading}
             onClick={onCancel}
-            className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 rounded-lg transition-colors cursor-pointer text-center"
+            className="w-full sm:w-auto px-4 py-2.5 min-h-[44px] text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 active:bg-slate-300 disabled:opacity-50 rounded-lg transition-colors cursor-pointer text-center"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
+            disabled={isLoading}
             onClick={onConfirm}
-            className={`w-full sm:w-auto px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white rounded-lg transition-colors cursor-pointer text-center ${
+            className={`w-full sm:w-auto px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white rounded-lg transition-colors cursor-pointer text-center disabled:opacity-50 ${
               isDestructive
                 ? 'bg-rose-600 hover:bg-rose-700 active:bg-rose-800'
                 : 'bg-slate-900 hover:bg-slate-800 active:bg-slate-950'
             }`}
           >
-            {confirmLabel}
+            {isLoading ? 'অপেক্ষা করুন...' : confirmLabel}
           </button>
         </div>
       </div>

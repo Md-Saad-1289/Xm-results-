@@ -1,12 +1,14 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../db';
+import { AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router();
 
-// GET all projects
-router.get('/', async (_req: Request, res: Response) => {
+// GET all projects for authenticated user
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const projects = await db.getProjects();
+    const userId = req.user!._id;
+    const projects = await db.getProjects(userId);
     res.json(projects);
   } catch (error: any) {
     res.status(500).json({ error: error.message || 'প্রজেক্ট তালিকা লোড করতে ব্যর্থ হয়েছে।' });
@@ -14,9 +16,10 @@ router.get('/', async (_req: Request, res: Response) => {
 });
 
 // GET single project
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const project = await db.getProjectById(req.params.id);
+    const userId = req.user!._id;
+    const project = await db.getProjectById(req.params.id, userId);
     if (!project) {
       return res.status(404).json({ error: 'প্রজেক্টটি পাওয়া যায়নি।' });
     }
@@ -27,9 +30,10 @@ router.get('/:id', async (req: Request, res: Response) => {
 });
 
 // GET project overview
-router.get('/:id/overview', async (req: Request, res: Response) => {
+router.get('/:id/overview', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const overview = await db.getProjectOverview(req.params.id);
+    const userId = req.user!._id;
+    const overview = await db.getProjectOverview(req.params.id, userId);
     if (!overview) {
       return res.status(404).json({ error: 'প্রজেক্টটি পাওয়া যায়নি।' });
     }
@@ -40,24 +44,25 @@ router.get('/:id/overview', async (req: Request, res: Response) => {
 });
 
 // POST create project
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body;
+    const userId = req.user!._id;
+    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'প্রজেক্টের নাম অবশ্যই পূরণ করতে হবে।' });
     }
 
     const workingDays = Number(totalWorkingDays);
-    if (isNaN(workingDays) || workingDays < 0) {
-      return res.status(400).json({ error: 'মোট কার্যদিবস শূন্য বা তার বেশি হতে হবে।' });
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      return res.status(400).json({ error: 'মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।' });
     }
 
-    const newProject = await db.createProject(name, workingDays, {
-      instituteName,
-      examName,
-      className,
-      sectionName
+    const newProject = await db.createProject(userId, name, workingDays, {
+      instituteName: typeof instituteName === 'string' ? instituteName : '',
+      examName: typeof examName === 'string' ? examName : '',
+      className: typeof className === 'string' ? className : '',
+      sectionName: typeof sectionName === 'string' ? sectionName : ''
     });
     res.status(201).json(newProject);
   } catch (error: any) {
@@ -66,24 +71,25 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PUT update project
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body;
+    const userId = req.user!._id;
+    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'প্রজেক্টের নাম অবশ্যই পূরণ করতে হবে।' });
     }
 
     const workingDays = Number(totalWorkingDays);
-    if (isNaN(workingDays) || workingDays < 0) {
-      return res.status(400).json({ error: 'মোট কার্যদিবস শূন্য বা তার বেশি হতে হবে।' });
+    if (!Number.isInteger(workingDays) || workingDays < 0) {
+      return res.status(400).json({ error: 'মোট কার্যদিবস একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।' });
     }
 
-    const updated = await db.updateProject(req.params.id, name, workingDays, {
-      instituteName,
-      examName,
-      className,
-      sectionName
+    const updated = await db.updateProject(req.params.id, userId, name, workingDays, {
+      instituteName: typeof instituteName === 'string' ? instituteName : undefined,
+      examName: typeof examName === 'string' ? examName : undefined,
+      className: typeof className === 'string' ? className : undefined,
+      sectionName: typeof sectionName === 'string' ? sectionName : undefined
     });
     if (!updated) {
       return res.status(404).json({ error: 'প্রজেক্টটি পাওয়া যায়নি।' });
@@ -95,9 +101,10 @@ router.put('/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE project
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const success = await db.deleteProject(req.params.id);
+    const userId = req.user!._id;
+    const success = await db.deleteProject(req.params.id, userId);
     if (!success) {
       return res.status(404).json({ error: 'প্রজেক্টটি পাওয়া যায়নি।' });
     }

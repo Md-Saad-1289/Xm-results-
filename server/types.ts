@@ -1,5 +1,21 @@
+export interface IUser {
+  _id: string;
+  name: string;
+  mobileNo: string;
+  passwordHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthUser {
+  _id: string;
+  name: string;
+  mobileNo: string;
+}
+
 export interface IProject {
   _id: string;
+  userId: string;
   name: string;
   totalWorkingDays: number;
   instituteName?: string;
@@ -12,6 +28,7 @@ export interface IProject {
 
 export interface ISubject {
   _id: string;
+  userId: string;
   projectId: string;
   name: string;
   totalMarks: number;
@@ -27,6 +44,7 @@ export interface ISubjectCode {
 
 export interface IStudent {
   _id: string;
+  userId: string;
   projectId: string;
   name: string;
   rollNo?: string;
@@ -39,6 +57,7 @@ export interface IStudent {
 
 export interface IMarkEntry {
   _id: string;
+  userId: string;
   projectId: string;
   studentId: string;
   subjectId: string;

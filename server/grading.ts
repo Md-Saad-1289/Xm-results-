@@ -5,8 +5,16 @@ export interface GradeScale {
   gradePoint: number;
 }
 
-export function calculateSubjectGrade(obtainedMarks: number, totalMarks: number): GradeScale {
+export function calculateSubjectGrade(
+  obtainedMarks: number,
+  totalMarks: number,
+  passMarks?: number
+): GradeScale {
   if (totalMarks <= 0) {
+    return { grade: 'F', gradePoint: 0.00 };
+  }
+
+  if (passMarks !== undefined && obtainedMarks < passMarks) {
     return { grade: 'F', gradePoint: 0.00 };
   }
 
@@ -22,7 +30,7 @@ export function calculateSubjectGrade(obtainedMarks: number, totalMarks: number)
     return { grade: 'B', gradePoint: 3.00 };
   } else if (percentage >= 40) {
     return { grade: 'C', gradePoint: 2.00 };
-  } else if (percentage >= 33) {
+  } else if (percentage >= 33 || (passMarks !== undefined && obtainedMarks >= passMarks)) {
     return { grade: 'D', gradePoint: 1.00 };
   } else {
     return { grade: 'F', gradePoint: 0.00 };
@@ -69,7 +77,7 @@ export function calculateStudentResult(
     const obtained = markEntry.obtainedMarks;
     totalObtainedMarks += obtained;
 
-    const { grade, gradePoint } = calculateSubjectGrade(obtained, subject.totalMarks);
+    const { grade, gradePoint } = calculateSubjectGrade(obtained, subject.totalMarks, subject.passMarks);
     const percentage = Math.round(((obtained / subject.totalMarks) * 100) * 100) / 100;
 
     const isPass = grade !== 'F' && obtained >= subject.passMarks;
@@ -136,10 +144,9 @@ export function calculateStudentResult(
 
 /**
  * Calculates results and assigns Merit Position (Ranking) according to business rules:
- * 1. GPA descending (Pass students ranked first, then Fail students)
- * 2. If GPA is tied, total obtained marks descending
- * 3. Pending students get NO ranking (meritPosition = null)
- * 4. Equal GPA & equal total marks share the exact same Merit Position
+ * 1. Only Pass students receive a Merit Position (Fail and Pending get meritPosition = null)
+ * 2. Sorted by GPA descending, then total obtained marks descending
+ * 3. Equal GPA & equal total marks share the exact same Merit Position
  */
 export function calculateAndRankProjectResults(
   students: IStudent[],
@@ -158,17 +165,10 @@ export function calculateAndRankProjectResults(
     calculateStudentResult(student, subjects, allMarks, highestMarksMap)
   );
 
-  const nonPending = initialResults.filter(r => r.finalStatus !== 'Pending');
-  const pending = initialResults.filter(r => r.finalStatus === 'Pending');
+  const passed = initialResults.filter(r => r.finalStatus === 'Pass');
+  const others = initialResults.filter(r => r.finalStatus !== 'Pass');
 
-  // Sort non-pending:
-  // - Pass students come before Fail
-  // - GPA descending
-  // - Total obtained marks descending
-  nonPending.sort((a, b) => {
-    if (a.finalStatus === 'Pass' && b.finalStatus !== 'Pass') return -1;
-    if (a.finalStatus !== 'Pass' && b.finalStatus === 'Pass') return 1;
-
+  passed.sort((a, b) => {
     const gpaA = a.gpa ?? 0;
     const gpaB = b.gpa ?? 0;
     if (gpaB !== gpaA) {
@@ -178,15 +178,14 @@ export function calculateAndRankProjectResults(
     return b.totalObtainedMarks - a.totalObtainedMarks;
   });
 
-  // Assign Merit Positions
-  for (let i = 0; i < nonPending.length; i++) {
+  // Assign Merit Positions to Pass students only
+  for (let i = 0; i < passed.length; i++) {
     if (i === 0) {
-      nonPending[i].meritPosition = 1;
+      passed[i].meritPosition = 1;
     } else {
-      const prev = nonPending[i - 1];
-      const curr = nonPending[i];
+      const prev = passed[i - 1];
+      const curr = passed[i];
       if (
-        curr.finalStatus === prev.finalStatus &&
         curr.gpa === prev.gpa &&
         curr.totalObtainedMarks === prev.totalObtainedMarks
       ) {
@@ -198,8 +197,8 @@ export function calculateAndRankProjectResults(
   }
 
   const resultMap = new Map<string, IStudentResult>();
-  nonPending.forEach(r => resultMap.set(r.studentId, r));
-  pending.forEach(r => resultMap.set(r.studentId, r));
+  passed.forEach(r => resultMap.set(r.studentId, r));
+  others.forEach(r => resultMap.set(r.studentId, r));
 
   return students.map(s => resultMap.get(s._id)!);
 }

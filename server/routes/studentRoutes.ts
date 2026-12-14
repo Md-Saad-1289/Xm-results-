@@ -1,18 +1,25 @@
-import { Router, Request, Response } from 'express';
+import { Router, Response } from 'express';
 import { db } from '../db';
+import { AuthenticatedRequest } from '../middleware/auth';
 
 const router = Router({ mergeParams: true });
 
 // GET all students for project
-router.get('/', async (req: Request, res: Response) => {
+router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
     const { search } = req.query;
-    let students = await db.getStudents(projectId);
+    let students = await db.getStudents(projectId, userId);
 
     if (search && typeof search === 'string' && search.trim()) {
       const q = search.trim().toLowerCase();
-      students = students.filter(s => s.name.toLowerCase().includes(q));
+      students = students.filter(
+        s =>
+          s.name.toLowerCase().includes(q) ||
+          (s.rollNo || '').toLowerCase().includes(q) ||
+          (s.studentCode || '').toLowerCase().includes(q)
+      );
     }
 
     res.json(students);
@@ -22,10 +29,12 @@ router.get('/', async (req: Request, res: Response) => {
 });
 
 // GET single student
-router.get('/:id', async (req: Request, res: Response) => {
+router.get('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const student = await db.getStudentById(req.params.id);
-    if (!student) {
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const student = await db.getStudentById(id, userId);
+    if (!student || student.projectId !== projectId) {
       return res.status(404).json({ error: 'শিক্ষার্থী পাওয়া যায়নি।' });
     }
     res.json(student);
@@ -35,16 +44,17 @@ router.get('/:id', async (req: Request, res: Response) => {
 });
 
 // POST create student
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId } = req.params;
-    const { name, subjectCodes, totalAttendance, rollNo, studentCode } = req.body;
+    const { name, subjectCodes, totalAttendance, rollNo, studentCode } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'শিক্ষার্থীর নাম অবশ্যই দিতে হবে।' });
     }
 
-    const project = await db.getProjectById(projectId);
+    const project = await db.getProjectById(projectId, userId);
     if (!project) {
       return res.status(404).json({ error: 'প্রজেক্ট পাওয়া যায়নি।' });
     }
@@ -53,8 +63,8 @@ router.post('/', async (req: Request, res: Response) => {
       totalAttendance === undefined || totalAttendance === null || totalAttendance === ''
         ? 0
         : Number(totalAttendance);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      return res.status(400).json({ error: 'মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।' });
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      return res.status(400).json({ error: 'মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।' });
     }
 
     if (attendanceNum > project.totalWorkingDays) {
@@ -63,7 +73,7 @@ router.post('/', async (req: Request, res: Response) => {
       });
     }
 
-    const currentSubjects = await db.getSubjects(projectId);
+    const currentSubjects = await db.getSubjects(projectId, userId);
     if (currentSubjects.length === 0) {
       return res.status(400).json({ error: 'শিক্ষার্থী যোগ করার আগে অন্তত একটি বিষয় যোগ করুন।' });
     }
@@ -72,15 +82,19 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'প্রতিটি বিষয়ের খাতার কোড প্রদান করতে হবে।' });
     }
 
+    const sanitizedCodes = subjectCodes
+      .filter((sc: any) => sc && typeof sc.subjectId === 'string' && typeof sc.code === 'string')
+      .map((sc: any) => ({ subjectId: sc.subjectId, code: sc.code }));
+
     // Verify all subjects have codes provided
     for (const sub of currentSubjects) {
-      const found = subjectCodes.find((sc: any) => sc.subjectId === sub._id && sc.code && sc.code.trim());
+      const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
       if (!found) {
         return res.status(400).json({ error: `"${sub.name}" বিষয়ের খাতার কোড দেওয়া আবশ্যক।` });
       }
     }
 
-    const newStudent = await db.createStudent(projectId, name, subjectCodes, attendanceNum, {
+    const newStudent = await db.createStudent(projectId, userId, name, sanitizedCodes, attendanceNum, {
       rollNo: typeof rollNo === 'string' ? rollNo : '',
       studentCode: typeof studentCode === 'string' ? studentCode : ''
     });
@@ -91,16 +105,22 @@ router.post('/', async (req: Request, res: Response) => {
 });
 
 // PUT update student
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const userId = req.user!._id;
     const { projectId, id } = req.params;
-    const { name, subjectCodes, totalAttendance, rollNo, studentCode } = req.body;
+    const { name, subjectCodes, totalAttendance, rollNo, studentCode } = req.body ?? {};
+
+    const existing = await db.getStudentById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'শিক্ষার্থী পাওয়া যায়নি।' });
+    }
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'শিক্ষার্থীর নাম অবশ্যই দিতে হবে।' });
     }
 
-    const project = await db.getProjectById(projectId);
+    const project = await db.getProjectById(projectId, userId);
     if (!project) {
       return res.status(404).json({ error: 'প্রজেক্ট পাওয়া যায়নি।' });
     }
@@ -109,8 +129,8 @@ router.put('/:id', async (req: Request, res: Response) => {
       totalAttendance === undefined || totalAttendance === null || totalAttendance === ''
         ? 0
         : Number(totalAttendance);
-    if (isNaN(attendanceNum) || attendanceNum < 0) {
-      return res.status(400).json({ error: 'মোট উপস্থিতি শূন্য বা তার বেশি হতে হবে।' });
+    if (!Number.isInteger(attendanceNum) || attendanceNum < 0) {
+      return res.status(400).json({ error: 'মোট উপস্থিতি একটি পূর্ণসংখ্যা (০ বা তার বেশি) হতে হবে।' });
     }
 
     if (attendanceNum > project.totalWorkingDays) {
@@ -119,18 +139,23 @@ router.put('/:id', async (req: Request, res: Response) => {
       });
     }
 
+    const currentSubjects = await db.getSubjects(projectId, userId);
     if (!Array.isArray(subjectCodes)) {
       return res.status(400).json({ error: 'প্রতিটি বিষয়ের খাতার কোড প্রদান করতে হবে।' });
     }
 
-    // Check all codes provided are non-empty
-    for (const sc of subjectCodes) {
-      if (!sc.code || !sc.code.trim()) {
-        return res.status(400).json({ error: 'সব বিষয়ের খাতার কোড পূরণ করতে হবে।' });
+    const sanitizedCodes = subjectCodes
+      .filter((sc: any) => sc && typeof sc.subjectId === 'string' && typeof sc.code === 'string')
+      .map((sc: any) => ({ subjectId: sc.subjectId, code: sc.code }));
+
+    for (const sub of currentSubjects) {
+      const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
+      if (!found) {
+        return res.status(400).json({ error: `"${sub.name}" বিষয়ের খাতার কোড দেওয়া আবশ্যক।` });
       }
     }
 
-    const updated = await db.updateStudent(id, name, subjectCodes, attendanceNum, {
+    const updated = await db.updateStudent(id, userId, name, sanitizedCodes, attendanceNum, {
       rollNo: typeof rollNo === 'string' ? rollNo : undefined,
       studentCode: typeof studentCode === 'string' ? studentCode : undefined
     });
@@ -144,10 +169,15 @@ router.put('/:id', async (req: Request, res: Response) => {
 });
 
 // DELETE student
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { id } = req.params;
-    const success = await db.deleteStudent(id);
+    const userId = req.user!._id;
+    const { projectId, id } = req.params;
+    const existing = await db.getStudentById(id, userId);
+    if (!existing || existing.projectId !== projectId) {
+      return res.status(404).json({ error: 'শিক্ষার্থী পাওয়া যায়নি।' });
+    }
+    const success = await db.deleteStudent(id, userId);
     if (!success) {
       return res.status(404).json({ error: 'শিক্ষার্থী পাওয়া যায়নি।' });
     }
