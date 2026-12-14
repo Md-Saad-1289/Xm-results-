@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Project, StudentResult, MarksheetData, Subject } from '../../types';
 import { api } from '../../services/api';
-import { Search, FileText, Award, ListFilter, ArrowUpDown, AlertCircle } from 'lucide-react';
+import { Search, FileText, Award, ListFilter, ArrowUpDown, AlertCircle, Loader2 } from 'lucide-react';
 import { MarksheetModal } from './MarksheetModal';
 import { CompleteResultModal } from './CompleteResultModal';
 
@@ -35,6 +35,9 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
   const [loadingMarksheet, setLoadingMarksheet] = useState(false);
   const [marksheetError, setMarksheetError] = useState<string | null>(null);
 
+  const onNavigateResultViewRef = useRef(onNavigateResultView);
+  onNavigateResultViewRef.current = onNavigateResultView;
+
   const isCompleteResultOpen = resultView === 'complete';
   const isMarksheetRoute = resultView === 'marksheet' && !!studentId;
 
@@ -58,7 +61,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
           console.error('Error fetching marksheet:', err);
           setMarksheetError(err?.message || 'মার্কশিট লোড করতে সমস্যা হয়েছে।');
           setSelectedMarksheet(null);
-          onNavigateResultView(undefined);
+          onNavigateResultViewRef.current(undefined);
         }
       } finally {
         if (!cancelled) {
@@ -70,7 +73,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isMarksheetRoute, studentId, projectId, onNavigateResultView]);
+  }, [isMarksheetRoute, studentId, projectId]);
 
   // Filter and sort results
   const processedResults = useMemo(() => {
@@ -278,10 +281,19 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
                   type="button"
                   onClick={() => handleViewMarksheet(r.studentId)}
                   disabled={loadingMarksheet}
-                  className="w-full flex items-center justify-center gap-1.5 py-2.5 min-h-[44px] text-xs font-semibold text-slate-800 bg-slate-100 active:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-center gap-1.5 py-2.5 min-h-[44px] text-xs font-semibold text-slate-800 bg-slate-100 active:bg-slate-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
                 >
-                  <FileText className="w-4 h-4" />
-                  <span>মার্কশিট দেখুন</span>
+                  {loadingMarksheet && studentId === r.studentId ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>লোড হচ্ছে...</span>
+                    </>
+                  ) : (
+                    <>
+                      <FileText className="w-4 h-4" />
+                      <span>মার্কশিট দেখুন</span>
+                    </>
+                  )}
                 </button>
               </div>
             ))}
@@ -335,10 +347,19 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
                           type="button"
                           onClick={() => handleViewMarksheet(r.studentId)}
                           disabled={loadingMarksheet}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 rounded-md transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200/80 disabled:opacity-60 rounded-md transition-colors cursor-pointer"
                         >
-                          <FileText className="w-3.5 h-3.5" />
-                          মার্কশিট দেখুন
+                          {loadingMarksheet && studentId === r.studentId ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>লোড হচ্ছে...</span>
+                            </>
+                          ) : (
+                            <>
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>মার্কশিট দেখুন</span>
+                            </>
+                          )}
                         </button>
                       </td>
                     </tr>

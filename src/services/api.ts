@@ -1,6 +1,11 @@
 import {
   AuthResponse,
   AuthUser,
+  AdminStats,
+  AdminUserSummary,
+  AdminUserProjectDetail,
+  UserRole,
+  UserStatus,
   Project,
   Subject,
   Student,
@@ -46,8 +51,12 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   }
 
   if (!res.ok) {
-    const isAuthAttempt = url.startsWith('/api/auth/login') || url.startsWith('/api/auth/register');
-    if (res.status === 401 && !isAuthAttempt && unauthorizedHandler) {
+    const isAuthAttempt =
+      url.startsWith('/api/auth/login') ||
+      url.startsWith('/api/auth/register') ||
+      url.startsWith('/api/auth/admin-setup');
+    const isBlockedSession = res.status === 403 && typeof data?.error === 'string' && data.error.includes('Blocked');
+    if ((res.status === 401 || isBlockedSession) && !isAuthAttempt && unauthorizedHandler) {
       unauthorizedHandler();
     }
     throw new Error(data.error || 'একটি ত্রুটি ঘটেছে। পুনরায় চেষ্টা করুন।');
@@ -56,7 +65,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  // Authentication
+  // Authentication & Admin Setup
   async register(name: string, mobileNo: string, password: string): Promise<AuthResponse> {
     return request<AuthResponse>('/api/auth/register', {
       method: 'POST',
@@ -69,12 +78,65 @@ export const api = {
       body: JSON.stringify({ mobileNo, password })
     });
   },
+  async getAdminSetupStatus(): Promise<{ needsSetup: boolean; envConfigured: boolean }> {
+    return request<{ needsSetup: boolean; envConfigured: boolean }>('/api/auth/admin-setup-status');
+  },
+  async setupAdmin(name: string, mobileNo: string, password: string): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/admin-setup', {
+      method: 'POST',
+      body: JSON.stringify({ name, mobileNo, password })
+    });
+  },
   async getMe(): Promise<{ user: AuthUser }> {
     return request<{ user: AuthUser }>('/api/auth/me');
   },
   async logout(): Promise<{ message: string }> {
     return request<{ message: string }>('/api/auth/logout', {
       method: 'POST'
+    });
+  },
+
+  // Admin Management
+  async getAdminOverview(
+    search?: string,
+    filter?: string,
+    signal?: AbortSignal
+  ): Promise<{ stats: AdminStats; users: AdminUserSummary[] }> {
+    const params = new URLSearchParams();
+    if (search) params.set('search', search);
+    if (filter && filter !== 'all') params.set('filter', filter);
+    const qs = params.toString();
+    return request<{ stats: AdminStats; users: AdminUserSummary[] }>(`/api/admin/overview${qs ? `?${qs}` : ''}`, {
+      signal
+    });
+  },
+  async getAdminUserProjects(userId: string): Promise<{
+    user: { _id: string; name: string; mobileNo: string; role: UserRole; status: UserStatus; createdAt: string };
+    projects: AdminUserProjectDetail[];
+  }> {
+    return request(`/api/admin/users/${userId}/projects`);
+  },
+  async updateAdminUserStatus(userId: string, status: UserStatus): Promise<{ message: string; user: AuthUser }> {
+    return request(`/api/admin/users/${userId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status })
+    });
+  },
+  async updateAdminUserRole(userId: string, role: UserRole): Promise<{ message: string; user: AuthUser }> {
+    return request(`/api/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role })
+    });
+  },
+  async resetAdminUserPassword(userId: string, newPassword: string): Promise<{ message: string }> {
+    return request(`/api/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ newPassword })
+    });
+  },
+  async deleteAdminUser(userId: string): Promise<{ message: string }> {
+    return request(`/api/admin/users/${userId}`, {
+      method: 'DELETE'
     });
   },
 

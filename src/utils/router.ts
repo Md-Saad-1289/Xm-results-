@@ -5,6 +5,8 @@ export type WorkspaceTab = 'overview' | 'subjects' | 'students' | 'mark-entry' |
 export type AppRoute =
   | { page: 'login' }
   | { page: 'register' }
+  | { page: 'admin-setup' }
+  | { page: 'admin' }
   | { page: 'dashboard' }
   | {
       page: 'workspace';
@@ -30,6 +32,12 @@ export function parsePathname(pathname: string): AppRoute | null {
   }
   if (cleanPath === '/register') {
     return { page: 'register' };
+  }
+  if (cleanPath === '/admin-setup') {
+    return { page: 'admin-setup' };
+  }
+  if (cleanPath === '/admin') {
+    return { page: 'admin' };
   }
   if (cleanPath === '/projects') {
     return { page: 'dashboard' };
@@ -84,6 +92,10 @@ export function buildRoutePath(route: AppRoute): string {
       return '/login';
     case 'register':
       return '/register';
+    case 'admin-setup':
+      return '/admin-setup';
+    case 'admin':
+      return '/admin';
     case 'dashboard':
       return '/projects';
     case 'workspace': {

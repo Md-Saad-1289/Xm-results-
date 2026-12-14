@@ -1,12 +1,54 @@
+export type UserRole = 'user' | 'admin';
+export type UserStatus = 'active' | 'blocked';
+
 export interface AuthUser {
   _id: string;
   name: string;
   mobileNo: string;
+  role: UserRole;
+  status: UserStatus;
 }
 
 export interface AuthResponse {
   token: string;
   user: AuthUser;
+}
+
+export interface AdminStats {
+  totalUsers: number;
+  activeUsers: number;
+  blockedUsers: number;
+  adminUsers: number;
+  totalProjects: number;
+  totalSubjects: number;
+  totalStudents: number;
+  totalMarkEntries: number;
+}
+
+export interface AdminUserSummary {
+  _id: string;
+  name: string;
+  mobileNo: string;
+  role: UserRole;
+  status: UserStatus;
+  projectCount: number;
+  studentCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUserProjectDetail {
+  _id: string;
+  name: string;
+  totalWorkingDays: number;
+  instituteName: string;
+  examName: string;
+  className: string;
+  sectionName: string;
+  subjectCount: number;
+  studentCount: number;
+  markEntryCount: number;
+  createdAt: string;
 }
 
 export interface Project {

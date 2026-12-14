@@ -33,10 +33,22 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       return res.status(401).json({ error: 'ব্যবহারকারী খুঁজে পাওয়া যায়নি। আবার লগইন করুন।' });
     }
 
+    if (user.status === 'blocked') {
+      return res.status(403).json({
+        error: 'আপনার একাউন্টটি সাময়িকভাবে বন্ধ (Blocked) করা হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।'
+      });
+    }
+
+    if ((user.tokenVersion ?? 0) !== verified.tokenVersion) {
+      return res.status(401).json({ error: 'সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।' });
+    }
+
     req.user = {
       _id: user._id,
       name: user.name,
-      mobileNo: user.mobileNo
+      mobileNo: user.mobileNo,
+      role: user.role,
+      status: user.status
     };
     req.authToken = {
       jti: verified.jti,
@@ -44,9 +56,19 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     };
 
     next();
-  } catch (err) {
+  } catch {
     return res.status(401).json({ error: 'অনুমোদন যাচাই করতে ব্যর্থ হয়েছে। আবার লগইন করুন।' });
   }
+}
+
+export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (!req.user) {
+    return res.status(401).json({ error: 'অনুগ্রহ করে আপনার একাউন্টে লগইন করুন।' });
+  }
+  if (req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'এই পেজে প্রবেশের জন্য অ্যাডমিন অনুমতি প্রয়োজন।' });
+  }
+  next();
 }
 
 export async function requireProjectOwnership(req: AuthenticatedRequest, res: Response, next: NextFunction) {

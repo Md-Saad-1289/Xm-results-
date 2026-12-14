@@ -23,7 +23,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
 
   // Add Form State
   const [kataCode, setKataCode] = useState('');
-  const [obtainedMarks, setObtainedMarks] = useState<number | ''>('');
+  const [obtainedMarks, setObtainedMarks] = useState<string>('');
   const [identState, setIdentState] = useState<{
     loading: boolean;
     data: KataIdentification | null;
@@ -41,7 +41,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Edit Form State
-  const [editMarks, setEditMarks] = useState<number | ''>('');
+  const [editMarks, setEditMarks] = useState<string>('');
   const [editError, setEditError] = useState<string | null>(null);
 
   // Deletion confirmation
@@ -147,12 +147,13 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
       return;
     }
 
-    if (obtainedMarks === '' || isNaN(Number(obtainedMarks))) {
+    const trimmedMarks = obtainedMarks.trim();
+    const marksNum = trimmedMarks === '' ? NaN : Number(trimmedMarks);
+    if (!Number.isFinite(marksNum)) {
       setFormError('প্রাপ্ত নম্বর অবশ্যই দিতে হবে।');
       return;
     }
 
-    const marksNum = Number(obtainedMarks);
     if (marksNum < 0) {
       setFormError('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
       return;
@@ -181,7 +182,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
 
   const openEditModal = (entry: MarkEntry) => {
     setEditingEntry(entry);
-    setEditMarks(entry.obtainedMarks);
+    setEditMarks(String(entry.obtainedMarks));
     setEditError(null);
     setIsEditModalOpen(true);
   };
@@ -191,12 +192,13 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
     if (!editingEntry) return;
 
     setEditError(null);
-    if (editMarks === '' || isNaN(Number(editMarks))) {
+    const trimmedEditMarks = editMarks.trim();
+    const marksNum = trimmedEditMarks === '' ? NaN : Number(trimmedEditMarks);
+    if (!Number.isFinite(marksNum)) {
       setEditError('প্রাপ্ত নম্বর অবশ্যই দিতে হবে।');
       return;
     }
 
-    const marksNum = Number(editMarks);
     if (marksNum < 0) {
       setEditError('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
       return;
@@ -441,7 +443,10 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                 <input
                   type="text"
                   value={kataCode}
-                  onChange={(e) => setKataCode(e.target.value)}
+                  onChange={(e) => {
+                    setKataCode(e.target.value);
+                    if (successMessage) setSuccessMessage(null);
+                  }}
                   placeholder="যেমন: B101"
                   autoCapitalize="characters"
                   autoCorrect="off"
@@ -514,7 +519,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                   max={identState.data?.totalMarks || 100}
                   value={obtainedMarks}
                   disabled={!isVerifiedForCurrentCode || identState.data?.isAlreadyEntered}
-                  onChange={(e) => setObtainedMarks(e.target.value === '' ? '' : Number(e.target.value))}
+                  onChange={(e) => setObtainedMarks(e.target.value)}
                   placeholder={identState.data ? `০ থেকে ${identState.data.totalMarks}` : 'প্রথমে খাতার কোড দিন'}
                   className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-bold min-h-[48px] disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
                 />
@@ -580,7 +585,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                   step="any"
                   max={editingEntry.totalMarks || undefined}
                   value={editMarks}
-                  onChange={(e) => setEditMarks(e.target.value === '' ? '' : Number(e.target.value))}
+                  onChange={(e) => setEditMarks(e.target.value)}
                   className="w-full px-3.5 py-2.5 text-base sm:text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-bold min-h-[48px]"
                   autoFocus
                 />

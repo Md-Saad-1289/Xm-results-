@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { AuthResponse, AuthUser, Project } from './types';
 import { api, setAuthToken, setUnauthorizedHandler } from './services/api';
 import { AuthScreen } from './components/AuthScreen';
+import { AdminDashboard } from './components/AdminDashboard';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { buildRoutePath, parsePathname, usePathname, WorkspaceTab } from './utils/router';
@@ -24,7 +25,7 @@ export default function App() {
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [pendingRedirectPath, setPendingRedirectPath] = useState<string | null>(() => {
     const initial = parsePathname(window.location.pathname);
-    if (initial && (initial.page === 'dashboard' || initial.page === 'workspace')) {
+    if (initial && (initial.page === 'dashboard' || initial.page === 'workspace' || initial.page === 'admin')) {
       return buildRoutePath(initial);
     }
     return null;
@@ -77,13 +78,20 @@ export default function App() {
     if (!currentUser) {
       if (route?.page === 'register') {
         if (pathname !== '/register') navigate('/register', true);
+      } else if (route?.page === 'admin-setup') {
+        if (pathname !== '/admin-setup') navigate('/admin-setup', true);
       } else if (pathname !== '/login') {
         navigate('/login', true);
       }
       return;
     }
 
-    if (!route || route.page === 'login' || route.page === 'register') {
+    if (!route || route.page === 'login' || route.page === 'register' || route.page === 'admin-setup') {
+      navigate(currentUser.role === 'admin' ? '/admin' : '/projects', true);
+      return;
+    }
+
+    if (route.page === 'admin' && currentUser.role !== 'admin') {
       navigate('/projects', true);
       return;
     }
@@ -106,10 +114,18 @@ export default function App() {
   // Keep document title synchronized with the active page URL
   useEffect(() => {
     if (!currentUser) {
-      document.title =
-        route?.page === 'register'
-          ? `নতুন একাউন্ট | ${BASE_TITLE}`
-          : `লগইন | ${BASE_TITLE}`;
+      if (route?.page === 'register') {
+        document.title = `নতুন একাউন্ট | ${BASE_TITLE}`;
+      } else if (route?.page === 'admin-setup') {
+        document.title = `অ্যাডমিন সেটআপ | ${BASE_TITLE}`;
+      } else {
+        document.title = `লগইন | ${BASE_TITLE}`;
+      }
+      return;
+    }
+
+    if (route?.page === 'admin') {
+      document.title = `অ্যাডমিন প্যানেল | ${BASE_TITLE}`;
       return;
     }
 
@@ -136,7 +152,14 @@ export default function App() {
     localStorage.removeItem('active_project_id');
     setCurrentUser(user);
 
-    const targetPath = pendingRedirectPath || '/projects';
+    let targetPath = pendingRedirectPath;
+    if (
+      !targetPath ||
+      (targetPath === '/admin' && user.role !== 'admin') ||
+      (targetPath === '/projects' && user.role === 'admin')
+    ) {
+      targetPath = user.role === 'admin' ? '/admin' : '/projects';
+    }
     setPendingRedirectPath(null);
     navigate(targetPath, true);
   };
@@ -185,13 +208,64 @@ export default function App() {
     await loadProjects();
   };
 
+  const activeWorkspaceProjectId =
+    route?.page === 'workspace' ? route.projectId : undefined;
+
+  const handleNavigateTab = useCallback(
+    (tab: WorkspaceTab) => {
+      if (!activeWorkspaceProjectId) return;
+      navigate(buildRoutePath({ page: 'workspace', projectId: activeWorkspaceProjectId, tab }));
+    },
+    [activeWorkspaceProjectId, navigate]
+  );
+
+  const handleNavigateResultView = useCallback(
+    (view?: 'complete' | 'marksheet', targetStudentId?: string) => {
+      if (!activeWorkspaceProjectId) return;
+      navigate(
+        buildRoutePath({
+          page: 'workspace',
+          projectId: activeWorkspaceProjectId,
+          tab: 'results',
+          resultView: view,
+          studentId: targetStudentId
+        })
+      );
+    },
+    [activeWorkspaceProjectId, navigate]
+  );
+
   if (!currentUser) {
-    const authMode: 'login' | 'register' = route?.page === 'register' ? 'register' : 'login';
+    const authMode: 'login' | 'register' | 'admin-setup' =
+      route?.page === 'register'
+        ? 'register'
+        : route?.page === 'admin-setup'
+        ? 'admin-setup'
+        : 'login';
+
     return (
       <AuthScreen
         mode={authMode}
-        onModeChange={(nextMode) => navigate(nextMode === 'register' ? '/register' : '/login')}
+        onModeChange={(nextMode) =>
+          navigate(
+            nextMode === 'register'
+              ? '/register'
+              : nextMode === 'admin-setup'
+              ? '/admin-setup'
+              : '/login'
+          )
+        }
         onAuthSuccess={handleAuthSuccess}
+      />
+    );
+  }
+
+  if (route?.page === 'admin' && currentUser.role === 'admin') {
+    return (
+      <AdminDashboard
+        currentUser={currentUser}
+        onOpenProjects={() => navigate('/projects')}
+        onLogout={handleLogout}
       />
     );
   }
@@ -215,20 +289,8 @@ export default function App() {
         activeTab={route.tab}
         resultView={route.resultView}
         studentId={route.studentId}
-        onNavigateTab={(tab) =>
-          navigate(buildRoutePath({ page: 'workspace', projectId: currentProject._id, tab }))
-        }
-        onNavigateResultView={(view, targetStudentId) =>
-          navigate(
-            buildRoutePath({
-              page: 'workspace',
-              projectId: currentProject._id,
-              tab: 'results',
-              resultView: view,
-              studentId: targetStudentId
-            })
-          )
-        }
+        onNavigateTab={handleNavigateTab}
+        onNavigateResultView={handleNavigateResultView}
         onBackToDashboard={handleBackToDashboard}
         onUpdateProject={handleUpdateProject}
         onLogout={handleLogout}
@@ -245,6 +307,7 @@ export default function App() {
       onCreateProject={handleCreateProject}
       onUpdateProject={handleUpdateProject}
       onDeleteProject={handleDeleteProject}
+      onOpenAdminPanel={currentUser.role === 'admin' ? () => navigate('/admin') : undefined}
       onLogout={handleLogout}
     />
   );

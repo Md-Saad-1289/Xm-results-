@@ -4,12 +4,13 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { connectDatabase, getDatabaseStatus } from './server/db';
 import authRoutes from './server/routes/authRoutes';
+import adminRoutes from './server/routes/adminRoutes';
 import projectRoutes from './server/routes/projectRoutes';
 import subjectRoutes from './server/routes/subjectRoutes';
 import studentRoutes from './server/routes/studentRoutes';
 import markEntryRoutes from './server/routes/markEntryRoutes';
 import resultRoutes from './server/routes/resultRoutes';
-import { requireAuth, requireProjectOwnership } from './server/middleware/auth';
+import { requireAuth, requireAdmin, requireProjectOwnership } from './server/middleware/auth';
 
 dotenv.config();
 
@@ -26,6 +27,9 @@ async function startServer() {
 
   // Public & Auth Routes
   app.use('/api/auth', authRoutes);
+
+  // Admin Routes (requires authenticated admin role)
+  app.use('/api/admin', requireAuth, requireAdmin, adminRoutes);
 
   // Protected API Routes (strictly isolated per authenticated user)
   app.use('/api/projects', requireAuth, projectRoutes);
@@ -44,17 +48,15 @@ async function startServer() {
   });
 
   // Fallback error handler for offline MongoDB errors
-  app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (
       err?.name === 'MongooseError' ||
       err?.name === 'MongoNetworkError' ||
       err?.message?.includes('buffering timed out')
     ) {
-      console.warn('[AI Studio] Database offline — returning mock empty response');
-      if (req.method === 'GET') {
-        return res.json(req.path.endsWith('s') || req.path.endsWith('s/') ? [] : {});
-      }
-      return res.status(503).json({ error: 'Service temporarily unavailable (database offline)' });
+      return res.status(503).json({
+        error: 'ডাটাবেস সাময়িকভাবে সংযোগ বিচ্ছিন্ন রয়েছে। অনুগ্রহ করে কিছুক্ষণ পর পুনরায় চেষ্টা করুন।'
+      });
     }
     next(err);
   });

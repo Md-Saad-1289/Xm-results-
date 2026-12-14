@@ -1,5 +1,16 @@
 {
-  "users": [],
+  "users": [
+    {
+      "_id": "pvxtds83mxmpwtou",
+      "name": "অ্যাডমিন",
+      "mobileNo": "01915647290",
+      "passwordHash": "debb81bbc39e30983a6058c75dd70788:19d50c7214fd319e51d3aac885f5220308a52e1ae99ed6953d85c94935539a47f689f218fb5f58c26acb4c1eb629e2fa6d190951adb0fb0f8409b0720d03f650",
+      "role": "admin",
+      "status": "active",
+      "createdAt": "2026-12-14T03:33:24.942Z",
+      "updatedAt": "2026-12-14T03:33:24.942Z"
+    }
+  ],
   "projects": [],
   "subjects": [],
   "students": [],

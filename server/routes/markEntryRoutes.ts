@@ -77,12 +77,17 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'খাতার কোড অবশ্যই দিতে হবে।' });
     }
 
-    if (obtainedMarks === undefined || obtainedMarks === null || obtainedMarks === '') {
+    if (
+      obtainedMarks === undefined ||
+      obtainedMarks === null ||
+      obtainedMarks === '' ||
+      (typeof obtainedMarks !== 'number' && typeof obtainedMarks !== 'string')
+    ) {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর অবশ্যই দিতে হবে।' });
     }
 
-    const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    const marksNum = typeof obtainedMarks === 'string' && !obtainedMarks.trim() ? NaN : Number(obtainedMarks);
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।' });
     }
 
@@ -118,12 +123,17 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(404).json({ error: 'নম্বর এন্ট্রি পাওয়া যায়নি।' });
     }
 
-    if (obtainedMarks === undefined || obtainedMarks === null || obtainedMarks === '') {
+    if (
+      obtainedMarks === undefined ||
+      obtainedMarks === null ||
+      obtainedMarks === '' ||
+      (typeof obtainedMarks !== 'number' && typeof obtainedMarks !== 'string')
+    ) {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর অবশ্যই দিতে হবে।' });
     }
 
-    const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    const marksNum = typeof obtainedMarks === 'string' && !obtainedMarks.trim() ? NaN : Number(obtainedMarks);
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       return res.status(400).json({ error: 'প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।' });
     }
 

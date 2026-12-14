@@ -22,8 +22,8 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
 
   const [name, setName] = useState('');
-  const [totalMarks, setTotalMarks] = useState<number | ''>('');
-  const [passMarks, setPassMarks] = useState<number | ''>('');
+  const [totalMarks, setTotalMarks] = useState<string>('');
+  const [passMarks, setPassMarks] = useState<string>('');
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -45,8 +45,8 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
   const openEditModal = (sub: Subject) => {
     setEditingSubject(sub);
     setName(sub.name);
-    setTotalMarks(sub.totalMarks);
-    setPassMarks(sub.passMarks);
+    setTotalMarks(String(sub.totalMarks));
+    setPassMarks(String(sub.passMarks));
     setFormError('');
     setIsModalOpen(true);
   };
@@ -60,14 +60,16 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
       return;
     }
 
-    const tMarks = Number(totalMarks);
-    if (totalMarks === '' || isNaN(tMarks) || tMarks <= 0) {
+    const tTrim = totalMarks.trim();
+    const tMarks = tTrim === '' ? NaN : Number(tTrim);
+    if (!Number.isFinite(tMarks) || tMarks <= 0) {
       setFormError('পূর্ণমান অবশ্যই ০-এর বেশি হতে হবে।');
       return;
     }
 
-    const pMarks = Number(passMarks);
-    if (passMarks === '' || isNaN(pMarks) || pMarks < 0) {
+    const pTrim = passMarks.trim();
+    const pMarks = pTrim === '' ? NaN : Number(pTrim);
+    if (!Number.isFinite(pMarks) || pMarks < 0) {
       setFormError('পাস নম্বর শূন্য বা তার বেশি হতে পারবে।');
       return;
     }
@@ -299,7 +301,7 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                     min="1"
                     step="any"
                     value={totalMarks}
-                    onChange={(e) => setTotalMarks(e.target.value === '' ? '' : Number(e.target.value))}
+                    onChange={(e) => setTotalMarks(e.target.value)}
                     placeholder="১০০"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers min-h-[44px]"
                   />
@@ -314,7 +316,7 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                     min="0"
                     step="any"
                     value={passMarks}
-                    onChange={(e) => setPassMarks(e.target.value === '' ? '' : Number(e.target.value))}
+                    onChange={(e) => setPassMarks(e.target.value)}
                     placeholder="৩৩"
                     className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers min-h-[44px]"
                   />

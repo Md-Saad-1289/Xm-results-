@@ -58,6 +58,7 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 
 interface TokenPayload {
   userId: string;
+  tv: number;
   jti: string;
   iat: number;
   exp: number;
@@ -71,10 +72,11 @@ function base64UrlDecode(input: string): string {
   return Buffer.from(input, 'base64url').toString('utf-8');
 }
 
-export function signAuthToken(userId: string): string {
+export function signAuthToken(userId: string, tokenVersion = 0): string {
   const now = Date.now();
   const payload: TokenPayload = {
     userId,
+    tv: tokenVersion,
     jti: crypto.randomBytes(16).toString('hex'),
     iat: now,
     exp: now + TOKEN_TTL_MS
@@ -87,7 +89,7 @@ export function signAuthToken(userId: string): string {
   return `${encodedPayload}.${signature}`;
 }
 
-export function verifyAuthToken(token: string): { userId: string; jti: string; exp: number } | null {
+export function verifyAuthToken(token: string): { userId: string; tokenVersion: number; jti: string; exp: number } | null {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -116,7 +118,8 @@ export function verifyAuthToken(token: string): { userId: string; jti: string; e
     if (revokedTokens.has(parsed.jti)) {
       return null;
     }
-    return { userId: parsed.userId, jti: parsed.jti, exp: parsed.exp };
+    const tokenVersion = typeof parsed.tv === 'number' && Number.isFinite(parsed.tv) ? parsed.tv : 0;
+    return { userId: parsed.userId, tokenVersion, jti: parsed.jti, exp: parsed.exp };
   } catch {
     return null;
   }

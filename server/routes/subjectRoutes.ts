@@ -27,13 +27,19 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'বিষয়ের নাম অবশ্যই দিতে হবে।' });
     }
 
-    const tMarks = Number(totalMarks);
-    if (isNaN(tMarks) || tMarks <= 0) {
+    const tMarks =
+      typeof totalMarks === 'number' || (typeof totalMarks === 'string' && totalMarks.trim() !== '')
+        ? Number(totalMarks)
+        : NaN;
+    if (!Number.isFinite(tMarks) || tMarks <= 0) {
       return res.status(400).json({ error: 'পূর্ণমান অবশ্যই ০-এর বেশি হতে হবে।' });
     }
 
-    const pMarks = Number(passMarks);
-    if (isNaN(pMarks) || pMarks < 0) {
+    const pMarks =
+      typeof passMarks === 'number' || (typeof passMarks === 'string' && passMarks.trim() !== '')
+        ? Number(passMarks)
+        : NaN;
+    if (!Number.isFinite(pMarks) || pMarks < 0) {
       return res.status(400).json({ error: 'পাস নম্বর শূন্য বা তার বেশি হতে পারবে।' });
     }
 
@@ -64,13 +70,19 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'বিষয়ের নাম অবশ্যই দিতে হবে।' });
     }
 
-    const tMarks = Number(totalMarks);
-    if (isNaN(tMarks) || tMarks <= 0) {
+    const tMarks =
+      typeof totalMarks === 'number' || (typeof totalMarks === 'string' && totalMarks.trim() !== '')
+        ? Number(totalMarks)
+        : NaN;
+    if (!Number.isFinite(tMarks) || tMarks <= 0) {
       return res.status(400).json({ error: 'পূর্ণমান অবশ্যই ০-এর বেশি হতে হবে।' });
     }
 
-    const pMarks = Number(passMarks);
-    if (isNaN(pMarks) || pMarks < 0) {
+    const pMarks =
+      typeof passMarks === 'number' || (typeof passMarks === 'string' && passMarks.trim() !== '')
+        ? Number(passMarks)
+        : NaN;
+    if (!Number.isFinite(pMarks) || pMarks < 0) {
       return res.status(400).json({ error: 'পাস নম্বর শূন্য বা তার বেশি হতে পারবে।' });
     }
 

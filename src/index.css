@@ -24,7 +24,7 @@
   }
 
   /* Hide app chrome, headers, sidebars, and elements marked print:hidden */
-  header, nav, aside, .print\\:hidden, button {
+  header, nav, aside, .print\:hidden, button {
     display: none !important;
   }
 

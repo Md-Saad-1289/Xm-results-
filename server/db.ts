@@ -2,7 +2,18 @@ import fs from 'fs';
 import net from 'net';
 import path from 'path';
 import mongoose, { Schema, Model, Document, Types } from 'mongoose';
-import { IUser, IProject, ISubject, IStudent, IMarkEntry } from './types';
+import {
+  IUser,
+  UserRole,
+  UserStatus,
+  AdminStats,
+  AdminUserSummary,
+  AdminUserProjectDetail,
+  IProject,
+  ISubject,
+  IStudent,
+  IMarkEntry
+} from './types';
 
 // --- Mongoose Schema & Model Definitions ---
 interface UserDoc extends Document {
@@ -10,6 +21,9 @@ interface UserDoc extends Document {
   name: string;
   mobileNo: string;
   passwordHash: string;
+  role: UserRole;
+  status: UserStatus;
+  tokenVersion: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -77,6 +91,9 @@ export const UserMongooseSchema = new Schema<UserDoc>({
   name: { type: String, required: true, trim: true },
   mobileNo: { type: String, required: true, unique: true, trim: true },
   passwordHash: { type: String, required: true },
+  role: { type: String, enum: ['user', 'admin'], default: 'user' },
+  status: { type: String, enum: ['active', 'blocked'], default: 'active' },
+  tokenVersion: { type: Number, default: 0 },
 }, { timestamps: true });
 
 export const ProjectMongooseSchema = new Schema<ProjectDoc>({
@@ -136,7 +153,14 @@ export interface IDatabaseAdapter {
   // Users
   getUserById(id: string): Promise<IUser | null>;
   getUserByMobileNo(mobileNo: string): Promise<IUser | null>;
-  createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser>;
+  createUser(name: string, mobileNo: string, passwordHash: string, role?: UserRole): Promise<IUser>;
+  countAdmins(): Promise<number>;
+  updateUserStatus(id: string, status: UserStatus): Promise<IUser | null>;
+  updateUserRole(id: string, role: UserRole): Promise<IUser | null>;
+  updateUserPasswordHash(id: string, passwordHash: string): Promise<boolean>;
+  deleteUserAndData(id: string): Promise<boolean>;
+  getAdminOverview(): Promise<{ stats: AdminStats; users: AdminUserSummary[] }>;
+  getAdminUserProjects(userId: string): Promise<AdminUserProjectDetail[]>;
 
   // Projects (scoped by userId)
   getProjects(userId: string): Promise<IProject[]>;
@@ -209,6 +233,9 @@ function mapUser(doc: UserDoc): IUser {
     name: doc.name,
     mobileNo: doc.mobileNo,
     passwordHash: doc.passwordHash,
+    role: doc.role === 'admin' ? 'admin' : 'user',
+    status: doc.status === 'blocked' ? 'blocked' : 'active',
+    tokenVersion: typeof doc.tokenVersion === 'number' ? doc.tokenVersion : 0,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString()
   };
@@ -291,12 +318,15 @@ class MongoDatabase implements IDatabaseAdapter {
     return doc ? mapUser(doc) : null;
   }
 
-  async createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser> {
+  async createUser(name: string, mobileNo: string, passwordHash: string, role: UserRole = 'user'): Promise<IUser> {
     try {
       const doc = await UserModel.create({
         name: name.trim(),
         mobileNo: mobileNo.trim(),
-        passwordHash
+        passwordHash,
+        role: role === 'admin' ? 'admin' : 'user',
+        status: 'active',
+        tokenVersion: 0
       });
       return mapUser(doc);
     } catch (err: any) {
@@ -305,6 +335,147 @@ class MongoDatabase implements IDatabaseAdapter {
       }
       throw err;
     }
+  }
+
+  async countAdmins(): Promise<number> {
+    return UserModel.countDocuments({ role: 'admin' });
+  }
+
+  async updateUserStatus(id: string, status: UserStatus): Promise<IUser | null> {
+    if (!this.isValidId(id)) return null;
+    const nextStatus = status === 'blocked' ? 'blocked' : 'active';
+    const update: Record<string, any> = { status: nextStatus };
+    if (nextStatus === 'blocked') {
+      update.$inc = { tokenVersion: 1 };
+    }
+    const updated = await UserModel.findByIdAndUpdate(
+      id,
+      update,
+      { new: true }
+    );
+    return updated ? mapUser(updated) : null;
+  }
+
+  async updateUserRole(id: string, role: UserRole): Promise<IUser | null> {
+    if (!this.isValidId(id)) return null;
+    const updated = await UserModel.findByIdAndUpdate(
+      id,
+      {
+        role: role === 'admin' ? 'admin' : 'user',
+        $inc: { tokenVersion: 1 }
+      },
+      { new: true }
+    );
+    return updated ? mapUser(updated) : null;
+  }
+
+  async updateUserPasswordHash(id: string, passwordHash: string): Promise<boolean> {
+    if (!this.isValidId(id)) return false;
+    const updated = await UserModel.findByIdAndUpdate(
+      id,
+      {
+        passwordHash,
+        $inc: { tokenVersion: 1 }
+      }
+    );
+    return !!updated;
+  }
+
+  async deleteUserAndData(id: string): Promise<boolean> {
+    if (!this.isValidId(id)) return false;
+    const deleted = await UserModel.findByIdAndDelete(id);
+    if (!deleted) return false;
+    await Promise.all([
+      ProjectModel.deleteMany({ userId: id }),
+      SubjectModel.deleteMany({ userId: id }),
+      StudentModel.deleteMany({ userId: id }),
+      MarkEntryModel.deleteMany({ userId: id })
+    ]);
+    return true;
+  }
+
+  async getAdminOverview(): Promise<{ stats: AdminStats; users: AdminUserSummary[] }> {
+    const [users, projects, totalSubjects, students, totalMarkEntries] = await Promise.all([
+      UserModel.find().sort({ createdAt: -1 }),
+      ProjectModel.find({}, { userId: 1 }),
+      SubjectModel.countDocuments(),
+      StudentModel.find({}, { userId: 1 }),
+      MarkEntryModel.countDocuments()
+    ]);
+
+    const projectCountByUser = new Map<string, number>();
+    for (const p of projects) {
+      const uid = p.userId.toString();
+      projectCountByUser.set(uid, (projectCountByUser.get(uid) || 0) + 1);
+    }
+
+    const studentCountByUser = new Map<string, number>();
+    for (const s of students) {
+      const uid = s.userId.toString();
+      studentCountByUser.set(uid, (studentCountByUser.get(uid) || 0) + 1);
+    }
+
+    const mappedUsers: AdminUserSummary[] = users.map(u => {
+      const mapped = mapUser(u);
+      return {
+        _id: mapped._id,
+        name: mapped.name,
+        mobileNo: mapped.mobileNo,
+        role: mapped.role,
+        status: mapped.status,
+        projectCount: projectCountByUser.get(mapped._id) || 0,
+        studentCount: studentCountByUser.get(mapped._id) || 0,
+        createdAt: mapped.createdAt,
+        updatedAt: mapped.updatedAt
+      };
+    });
+
+    const stats: AdminStats = {
+      totalUsers: mappedUsers.length,
+      activeUsers: mappedUsers.filter(u => u.status === 'active').length,
+      blockedUsers: mappedUsers.filter(u => u.status === 'blocked').length,
+      adminUsers: mappedUsers.filter(u => u.role === 'admin').length,
+      totalProjects: projects.length,
+      totalSubjects,
+      totalStudents: students.length,
+      totalMarkEntries
+    };
+
+    return { stats, users: mappedUsers };
+  }
+
+  async getAdminUserProjects(userId: string): Promise<AdminUserProjectDetail[]> {
+    if (!this.isValidId(userId)) return [];
+    const [projects, subjects, students, markEntries] = await Promise.all([
+      ProjectModel.find({ userId }).sort({ createdAt: -1 }),
+      SubjectModel.find({ userId }, { projectId: 1 }),
+      StudentModel.find({ userId }, { projectId: 1 }),
+      MarkEntryModel.find({ userId }, { projectId: 1 })
+    ]);
+
+    const subCount = new Map<string, number>();
+    for (const s of subjects) subCount.set(s.projectId.toString(), (subCount.get(s.projectId.toString()) || 0) + 1);
+    const stuCount = new Map<string, number>();
+    for (const s of students) stuCount.set(s.projectId.toString(), (stuCount.get(s.projectId.toString()) || 0) + 1);
+    const markCount = new Map<string, number>();
+    for (const m of markEntries) markCount.set(m.projectId.toString(), (markCount.get(m.projectId.toString()) || 0) + 1);
+
+    return projects.map(p => {
+      const pid = p._id.toString();
+      return {
+        _id: pid,
+        name: p.name,
+        totalWorkingDays: p.totalWorkingDays,
+        instituteName: p.instituteName || '',
+        examName: p.examName || '',
+        className: p.className || '',
+        sectionName: p.sectionName || '',
+        subjectCount: subCount.get(pid) || 0,
+        studentCount: stuCount.get(pid) || 0,
+        markEntryCount: markCount.get(pid) || 0,
+        createdAt: p.createdAt.toISOString()
+      };
+    });
   }
 
   // --- PROJECTS ---
@@ -534,10 +705,15 @@ class MongoDatabase implements IDatabaseAdapter {
     const projectSubjects = await SubjectModel.find({ projectId, userId }, { _id: 1 });
     const validSubjectIds = new Set(projectSubjects.map(s => s._id.toString()));
 
+    const seenSubjectIds = new Set<string>();
     const cleanCodes = subjectCodes.map(sc => {
       if (!this.isValidId(sc.subjectId) || !validSubjectIds.has(sc.subjectId)) {
         throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
       }
+      if (seenSubjectIds.has(sc.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।');
+      }
+      seenSubjectIds.add(sc.subjectId);
       return {
         subjectId: sc.subjectId,
         code: sc.code.trim()
@@ -590,10 +766,15 @@ class MongoDatabase implements IDatabaseAdapter {
     const projectSubjects = await SubjectModel.find({ projectId: student.projectId, userId }, { _id: 1 });
     const validSubjectIds = new Set(projectSubjects.map(s => s._id.toString()));
 
+    const seenSubjectIds = new Set<string>();
     const cleanCodes = subjectCodes.map(sc => {
       if (!this.isValidId(sc.subjectId) || !validSubjectIds.has(sc.subjectId)) {
         throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
       }
+      if (seenSubjectIds.has(sc.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।');
+      }
+      seenSubjectIds.add(sc.subjectId);
       return {
         subjectId: sc.subjectId,
         code: sc.code.trim()
@@ -697,7 +878,7 @@ class MongoDatabase implements IDatabaseAdapter {
     }
 
     const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       throw new Error('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
     }
 
@@ -734,7 +915,7 @@ class MongoDatabase implements IDatabaseAdapter {
     }
 
     const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       throw new Error('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
     }
 
@@ -840,18 +1021,27 @@ class JsonDatabase implements IDatabaseAdapter {
     }
   }
 
+  private normalizeJsonUser(user: IUser): IUser {
+    return {
+      ...user,
+      role: user.role === 'admin' ? 'admin' : 'user',
+      status: user.status === 'blocked' ? 'blocked' : 'active',
+      tokenVersion: typeof user.tokenVersion === 'number' ? user.tokenVersion : 0
+    };
+  }
+
   // --- USERS ---
   async getUserById(id: string): Promise<IUser | null> {
     const user = this.data.users.find(u => u._id === id);
-    return user ? { ...user } : null;
+    return user ? this.normalizeJsonUser(user) : null;
   }
 
   async getUserByMobileNo(mobileNo: string): Promise<IUser | null> {
     const user = this.data.users.find(u => u.mobileNo === mobileNo);
-    return user ? { ...user } : null;
+    return user ? this.normalizeJsonUser(user) : null;
   }
 
-  async createUser(name: string, mobileNo: string, passwordHash: string): Promise<IUser> {
+  async createUser(name: string, mobileNo: string, passwordHash: string, role: UserRole = 'user'): Promise<IUser> {
     const cleanMobile = mobileNo.trim();
     const exists = this.data.users.some(u => u.mobileNo === cleanMobile);
     if (exists) {
@@ -864,12 +1054,116 @@ class JsonDatabase implements IDatabaseAdapter {
       name: name.trim(),
       mobileNo: cleanMobile,
       passwordHash,
+      role: role === 'admin' ? 'admin' : 'user',
+      status: 'active',
+      tokenVersion: 0,
       createdAt: now,
       updatedAt: now
     };
     this.data.users.push(newUser);
     this.save();
     return { ...newUser };
+  }
+
+  async countAdmins(): Promise<number> {
+    return this.data.users.filter(u => u.role === 'admin').length;
+  }
+
+  async updateUserStatus(id: string, status: UserStatus): Promise<IUser | null> {
+    const index = this.data.users.findIndex(u => u._id === id);
+    if (index === -1) return null;
+    const nextStatus = status === 'blocked' ? 'blocked' : 'active';
+    this.data.users[index].status = nextStatus;
+    if (nextStatus === 'blocked') {
+      this.data.users[index].tokenVersion = (this.data.users[index].tokenVersion ?? 0) + 1;
+    }
+    this.data.users[index].updatedAt = new Date().toISOString();
+    this.save();
+    return this.normalizeJsonUser(this.data.users[index]);
+  }
+
+  async updateUserRole(id: string, role: UserRole): Promise<IUser | null> {
+    const index = this.data.users.findIndex(u => u._id === id);
+    if (index === -1) return null;
+    this.data.users[index].role = role === 'admin' ? 'admin' : 'user';
+    this.data.users[index].tokenVersion = (this.data.users[index].tokenVersion ?? 0) + 1;
+    this.data.users[index].updatedAt = new Date().toISOString();
+    this.save();
+    return this.normalizeJsonUser(this.data.users[index]);
+  }
+
+  async updateUserPasswordHash(id: string, passwordHash: string): Promise<boolean> {
+    const index = this.data.users.findIndex(u => u._id === id);
+    if (index === -1) return false;
+    this.data.users[index].passwordHash = passwordHash;
+    this.data.users[index].tokenVersion = (this.data.users[index].tokenVersion ?? 0) + 1;
+    this.data.users[index].updatedAt = new Date().toISOString();
+    this.save();
+    return true;
+  }
+
+  async deleteUserAndData(id: string): Promise<boolean> {
+    const initialLen = this.data.users.length;
+    this.data.users = this.data.users.filter(u => u._id !== id);
+    if (this.data.users.length === initialLen) return false;
+
+    this.data.projects = this.data.projects.filter(p => p.userId !== id);
+    this.data.subjects = this.data.subjects.filter(s => s.userId !== id);
+    this.data.students = this.data.students.filter(s => s.userId !== id);
+    this.data.markEntries = this.data.markEntries.filter(m => m.userId !== id);
+    this.save();
+    return true;
+  }
+
+  async getAdminOverview(): Promise<{ stats: AdminStats; users: AdminUserSummary[] }> {
+    const mappedUsers: AdminUserSummary[] = [...this.data.users]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map(raw => {
+        const u = this.normalizeJsonUser(raw);
+        return {
+          _id: u._id,
+          name: u.name,
+          mobileNo: u.mobileNo,
+          role: u.role,
+          status: u.status,
+          projectCount: this.data.projects.filter(p => p.userId === u._id).length,
+          studentCount: this.data.students.filter(s => s.userId === u._id).length,
+          createdAt: u.createdAt,
+          updatedAt: u.updatedAt
+        };
+      });
+
+    const stats: AdminStats = {
+      totalUsers: mappedUsers.length,
+      activeUsers: mappedUsers.filter(u => u.status === 'active').length,
+      blockedUsers: mappedUsers.filter(u => u.status === 'blocked').length,
+      adminUsers: mappedUsers.filter(u => u.role === 'admin').length,
+      totalProjects: this.data.projects.length,
+      totalSubjects: this.data.subjects.length,
+      totalStudents: this.data.students.length,
+      totalMarkEntries: this.data.markEntries.length
+    };
+
+    return { stats, users: mappedUsers };
+  }
+
+  async getAdminUserProjects(userId: string): Promise<AdminUserProjectDetail[]> {
+    return this.data.projects
+      .filter(p => p.userId === userId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map(p => ({
+        _id: p._id,
+        name: p.name,
+        totalWorkingDays: p.totalWorkingDays,
+        instituteName: p.instituteName || '',
+        examName: p.examName || '',
+        className: p.className || '',
+        sectionName: p.sectionName || '',
+        subjectCount: this.data.subjects.filter(s => s.projectId === p._id && s.userId === userId).length,
+        studentCount: this.data.students.filter(s => s.projectId === p._id && s.userId === userId).length,
+        markEntryCount: this.data.markEntries.filter(m => m.projectId === p._id && m.userId === userId).length,
+        createdAt: p.createdAt
+      }));
   }
 
   // --- PROJECTS ---
@@ -1139,10 +1433,15 @@ class JsonDatabase implements IDatabaseAdapter {
     const validSubjectIds = new Set(
       this.data.subjects.filter(s => s.projectId === projectId && s.userId === userId).map(s => s._id)
     );
+    const seenSubjectIds = new Set<string>();
     const cleanCodes = subjectCodes.map(sc => {
       if (!validSubjectIds.has(sc.subjectId)) {
         throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
       }
+      if (seenSubjectIds.has(sc.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।');
+      }
+      seenSubjectIds.add(sc.subjectId);
       return {
         subjectId: sc.subjectId,
         code: sc.code.trim()
@@ -1201,10 +1500,15 @@ class JsonDatabase implements IDatabaseAdapter {
     const validSubjectIds = new Set(
       this.data.subjects.filter(s => s.projectId === student.projectId && s.userId === userId).map(s => s._id)
     );
+    const seenSubjectIds = new Set<string>();
     const cleanCodes = subjectCodes.map(sc => {
       if (!validSubjectIds.has(sc.subjectId)) {
         throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
       }
+      if (seenSubjectIds.has(sc.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।');
+      }
+      seenSubjectIds.add(sc.subjectId);
       return {
         subjectId: sc.subjectId,
         code: sc.code.trim()
@@ -1314,7 +1618,7 @@ class JsonDatabase implements IDatabaseAdapter {
     }
 
     const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       throw new Error('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
     }
 
@@ -1351,7 +1655,7 @@ class JsonDatabase implements IDatabaseAdapter {
     }
 
     const marksNum = Number(obtainedMarks);
-    if (isNaN(marksNum) || marksNum < 0) {
+    if (!Number.isFinite(marksNum) || marksNum < 0) {
       throw new Error('প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।');
     }
 

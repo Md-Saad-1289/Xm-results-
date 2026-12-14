@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AuthUser, Project } from '../types';
-import { Plus, FolderOpen, Calendar, ArrowRight, Trash2, Edit2, X, LogOut, User } from 'lucide-react';
+import { Plus, FolderOpen, Calendar, ArrowRight, Trash2, Edit2, X, LogOut, User, Shield } from 'lucide-react';
 import { ConfirmationModal } from './ConfirmationModal';
 
 interface HomeDashboardProps {
@@ -11,6 +11,7 @@ interface HomeDashboardProps {
   onCreateProject: (name: string, totalWorkingDays: number) => Promise<void>;
   onUpdateProject: (id: string, name: string, totalWorkingDays: number) => Promise<void>;
   onDeleteProject: (id: string) => Promise<void>;
+  onOpenAdminPanel?: () => void;
   onLogout: () => void;
 }
 
@@ -22,6 +23,7 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
   onCreateProject,
   onUpdateProject,
   onDeleteProject,
+  onOpenAdminPanel,
   onLogout
 }) => {
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -124,6 +126,17 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
               <span className="text-slate-400">|</span>
               <span className="font-mono-numbers text-slate-600">{currentUser.mobileNo}</span>
             </div>
+            {currentUser.role === 'admin' && onOpenAdminPanel && (
+              <button
+                onClick={onOpenAdminPanel}
+                type="button"
+                className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-xl sm:rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                title="অ্যাডমিন প্যানেল"
+              >
+                <Shield className="w-4 h-4 shrink-0" />
+                <span className="hidden xs:inline">অ্যাডমিন</span>
+              </button>
+            )}
             <button
               onClick={openCreateModal}
               type="button"

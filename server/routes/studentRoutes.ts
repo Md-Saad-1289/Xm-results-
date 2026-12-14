@@ -86,6 +86,14 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       .filter((sc: any) => sc && typeof sc.subjectId === 'string' && typeof sc.code === 'string')
       .map((sc: any) => ({ subjectId: sc.subjectId, code: sc.code }));
 
+    const seenSubjectIds = new Set<string>();
+    for (const sc of sanitizedCodes) {
+      if (seenSubjectIds.has(sc.subjectId)) {
+        return res.status(400).json({ error: 'একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।' });
+      }
+      seenSubjectIds.add(sc.subjectId);
+    }
+
     // Verify all subjects have codes provided
     for (const sub of currentSubjects) {
       const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
@@ -147,6 +155,14 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
     const sanitizedCodes = subjectCodes
       .filter((sc: any) => sc && typeof sc.subjectId === 'string' && typeof sc.code === 'string')
       .map((sc: any) => ({ subjectId: sc.subjectId, code: sc.code }));
+
+    const seenSubjectIds = new Set<string>();
+    for (const sc of sanitizedCodes) {
+      if (seenSubjectIds.has(sc.subjectId)) {
+        return res.status(400).json({ error: 'একই বিষয়ের জন্য একাধিক কোড দেওয়া যাবে না।' });
+      }
+      seenSubjectIds.add(sc.subjectId);
+    }
 
     for (const sub of currentSubjects) {
       const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
