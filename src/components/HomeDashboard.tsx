@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AuthUser, Project } from '../types';
 import { Plus, FolderOpen, Calendar, ArrowRight, Trash2, Edit2, X, LogOut, User, Shield } from 'lucide-react';
 import { ConfirmationModal } from './ConfirmationModal';
+import { AppLogo } from './AppLogo';
 
 interface HomeDashboardProps {
   projects: Project[];
@@ -113,7 +114,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({
       {/* Top Header */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-20 shadow-2xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AppLogo size="sm" />
             <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
               পরীক্ষা নম্বর ও ফলাফল ব্যবস্থাপনা পদ্ধতি
             </span>

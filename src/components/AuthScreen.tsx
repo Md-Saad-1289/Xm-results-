@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { AuthResponse } from '../types';
 import { api } from '../services/api';
-import { LogIn, UserPlus, Phone, Lock, User, Eye, EyeOff, ShieldCheck, GraduationCap, Shield } from 'lucide-react';
+import { LogIn, UserPlus, Phone, Lock, User, Eye, EyeOff, ShieldCheck, Shield } from 'lucide-react';
+import { AppLogo } from './AppLogo';
 
 interface AuthScreenProps {
   mode: 'login' | 'register' | 'admin-setup';
@@ -102,8 +103,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ mode, onModeChange, onAu
       <div className="w-full max-w-md">
         {/* App Title Header */}
         <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-slate-900 text-white shadow-sm mb-3">
-            {mode === 'admin-setup' ? <Shield className="w-6 h-6" /> : <GraduationCap className="w-6 h-6" />}
+          <div className="flex justify-center mb-3">
+            {mode === 'admin-setup' ? (
+              <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-slate-900 text-white shadow-sm">
+                <Shield className="w-7 h-7" />
+              </div>
+            ) : (
+              <AppLogo size="lg" />
+            )}
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">
             {mode === 'admin-setup' ? 'প্রথমবার অ্যাডমিন সেটআপ' : 'পরীক্ষা নম্বর ও ফলাফল ব্যবস্থাপনা পদ্ধতি'}

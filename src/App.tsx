@@ -5,6 +5,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
+import { AppLogo } from './components/AppLogo';
 import { buildRoutePath, parsePathname, usePathname, WorkspaceTab } from './utils/router';
 
 const BASE_TITLE = 'পরীক্ষা নম্বর ও ফলাফল ব্যবস্থাপনা পদ্ধতি';
@@ -263,7 +264,8 @@ export default function App() {
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3 p-6">
+        <AppLogo size="md" />
         <div className="text-sm text-slate-500 animate-pulse">সেশন যাচাই হচ্ছে...</div>
       </div>
     );

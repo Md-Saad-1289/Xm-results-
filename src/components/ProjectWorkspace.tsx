@@ -7,6 +7,7 @@ import { StudentsTab } from './workspace/StudentsTab';
 import { MarkEntryTab } from './workspace/MarkEntryTab';
 import { ResultsTab } from './workspace/ResultsTab';
 import { LayoutDashboard, BookOpen, Users, FileCheck2, Award, ArrowLeft, AlertCircle, LogOut, User } from 'lucide-react';
+import { AppLogo } from './AppLogo';
 
 import { WorkspaceTab } from '../utils/router';
 
@@ -155,6 +156,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               <span className="hidden xs:inline">সব প্রজেক্ট</span>
             </button>
             <div className="h-4 w-px bg-slate-200 shrink-0"></div>
+            <AppLogo size="xs" className="hidden sm:inline-flex" />
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight truncate">
                 {project.name}
