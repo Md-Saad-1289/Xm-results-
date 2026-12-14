@@ -227,77 +227,99 @@ export interface IDatabaseAdapter {
 // ============================================================
 // 1. Primary MongoDB + Mongoose Database Implementation
 // ============================================================
+function safeIdString(value: unknown): string {
+  if (!value) return '';
+  try {
+    return String(value);
+  } catch {
+    return '';
+  }
+}
+
+function safeIsoDate(value: unknown): string {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  if (typeof value === 'string' || typeof value === 'number') {
+    const parsed = new Date(value);
+    if (!isNaN(parsed.getTime())) {
+      return parsed.toISOString();
+    }
+  }
+  return new Date().toISOString();
+}
+
 function mapUser(doc: UserDoc): IUser {
   return {
-    _id: doc._id.toString(),
+    _id: safeIdString(doc._id),
     name: doc.name,
     mobileNo: doc.mobileNo,
     passwordHash: doc.passwordHash,
     role: doc.role === 'admin' ? 'admin' : 'user',
     status: doc.status === 'blocked' ? 'blocked' : 'active',
     tokenVersion: typeof doc.tokenVersion === 'number' ? doc.tokenVersion : 0,
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString()
+    createdAt: safeIsoDate(doc.createdAt),
+    updatedAt: safeIsoDate(doc.updatedAt)
   };
 }
 
 function mapProject(doc: ProjectDoc): IProject {
   return {
-    _id: doc._id.toString(),
-    userId: doc.userId.toString(),
+    _id: safeIdString(doc._id),
+    userId: safeIdString(doc.userId),
     name: doc.name,
     totalWorkingDays: doc.totalWorkingDays,
     instituteName: doc.instituteName || '',
     examName: doc.examName || '',
     className: doc.className || '',
     sectionName: doc.sectionName || '',
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString()
+    createdAt: safeIsoDate(doc.createdAt),
+    updatedAt: safeIsoDate(doc.updatedAt)
   };
 }
 
 function mapSubject(doc: SubjectDoc): ISubject {
   return {
-    _id: doc._id.toString(),
-    userId: doc.userId.toString(),
-    projectId: doc.projectId.toString(),
+    _id: safeIdString(doc._id),
+    userId: safeIdString(doc.userId),
+    projectId: safeIdString(doc.projectId),
     name: doc.name,
     totalMarks: doc.totalMarks,
     passMarks: doc.passMarks,
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString()
+    createdAt: safeIsoDate(doc.createdAt),
+    updatedAt: safeIsoDate(doc.updatedAt)
   };
 }
 
 function mapStudent(doc: StudentDoc): IStudent {
   return {
-    _id: doc._id.toString(),
-    userId: doc.userId.toString(),
-    projectId: doc.projectId.toString(),
+    _id: safeIdString(doc._id),
+    userId: safeIdString(doc.userId),
+    projectId: safeIdString(doc.projectId),
     name: doc.name,
     rollNo: doc.rollNo || '',
     studentCode: doc.studentCode || '',
     totalAttendance: Number(doc.totalAttendance ?? 0),
     subjectCodes: (doc.subjectCodes || []).map(sc => ({
-      subjectId: sc.subjectId.toString(),
-      code: sc.code
+      subjectId: safeIdString(sc?.subjectId),
+      code: sc?.code || ''
     })),
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString()
+    createdAt: safeIsoDate(doc.createdAt),
+    updatedAt: safeIsoDate(doc.updatedAt)
   };
 }
 
 function mapMarkEntry(doc: MarkEntryDoc): IMarkEntry {
   return {
-    _id: doc._id.toString(),
-    userId: doc.userId.toString(),
-    projectId: doc.projectId.toString(),
-    studentId: doc.studentId.toString(),
-    subjectId: doc.subjectId.toString(),
+    _id: safeIdString(doc._id),
+    userId: safeIdString(doc.userId),
+    projectId: safeIdString(doc.projectId),
+    studentId: safeIdString(doc.studentId),
+    subjectId: safeIdString(doc.subjectId),
     kataCode: doc.kataCode,
     obtainedMarks: doc.obtainedMarks,
-    createdAt: doc.createdAt.toISOString(),
-    updatedAt: doc.updatedAt.toISOString()
+    createdAt: safeIsoDate(doc.createdAt),
+    updatedAt: safeIsoDate(doc.updatedAt)
   };
 }
 
@@ -405,14 +427,18 @@ class MongoDatabase implements IDatabaseAdapter {
 
     const projectCountByUser = new Map<string, number>();
     for (const p of projects) {
-      const uid = p.userId.toString();
-      projectCountByUser.set(uid, (projectCountByUser.get(uid) || 0) + 1);
+      const uid = safeIdString(p.userId);
+      if (uid) {
+        projectCountByUser.set(uid, (projectCountByUser.get(uid) || 0) + 1);
+      }
     }
 
     const studentCountByUser = new Map<string, number>();
     for (const s of students) {
-      const uid = s.userId.toString();
-      studentCountByUser.set(uid, (studentCountByUser.get(uid) || 0) + 1);
+      const uid = safeIdString(s.userId);
+      if (uid) {
+        studentCountByUser.set(uid, (studentCountByUser.get(uid) || 0) + 1);
+      }
     }
 
     const mappedUsers: AdminUserSummary[] = users.map(u => {
@@ -454,14 +480,23 @@ class MongoDatabase implements IDatabaseAdapter {
     ]);
 
     const subCount = new Map<string, number>();
-    for (const s of subjects) subCount.set(s.projectId.toString(), (subCount.get(s.projectId.toString()) || 0) + 1);
+    for (const s of subjects) {
+      const pid = safeIdString(s.projectId);
+      if (pid) subCount.set(pid, (subCount.get(pid) || 0) + 1);
+    }
     const stuCount = new Map<string, number>();
-    for (const s of students) stuCount.set(s.projectId.toString(), (stuCount.get(s.projectId.toString()) || 0) + 1);
+    for (const s of students) {
+      const pid = safeIdString(s.projectId);
+      if (pid) stuCount.set(pid, (stuCount.get(pid) || 0) + 1);
+    }
     const markCount = new Map<string, number>();
-    for (const m of markEntries) markCount.set(m.projectId.toString(), (markCount.get(m.projectId.toString()) || 0) + 1);
+    for (const m of markEntries) {
+      const pid = safeIdString(m.projectId);
+      if (pid) markCount.set(pid, (markCount.get(pid) || 0) + 1);
+    }
 
     return projects.map(p => {
-      const pid = p._id.toString();
+      const pid = safeIdString(p._id);
       return {
         _id: pid,
         name: p.name,
@@ -473,7 +508,7 @@ class MongoDatabase implements IDatabaseAdapter {
         subjectCount: subCount.get(pid) || 0,
         studentCount: stuCount.get(pid) || 0,
         markEntryCount: markCount.get(pid) || 0,
-        createdAt: p.createdAt.toISOString()
+        createdAt: safeIsoDate(p.createdAt)
       };
     });
   }
@@ -781,14 +816,14 @@ class MongoDatabase implements IDatabaseAdapter {
       };
     });
 
-    const check = await this.validateCodeUniqueness(student.projectId.toString(), userId, cleanCodes, id);
+    const check = await this.validateCodeUniqueness(safeIdString(student.projectId), userId, cleanCodes, id);
     if (!check.isUnique) {
       throw new Error(`কোড "${check.duplicateCode}" ইতিমধ্যে এই প্রজেক্টের অন্য কোনো শিক্ষার্থী বা বিষয়ে ব্যবহার করা হয়েছে।`);
     }
 
     // Update kataCodes in MarkEntryModel if changed
     for (const newSc of cleanCodes) {
-      const oldSc = student.subjectCodes.find(o => o.subjectId.toString() === newSc.subjectId);
+      const oldSc = student.subjectCodes.find(o => safeIdString(o?.subjectId) === newSc.subjectId);
       if (oldSc && oldSc.code.trim() !== newSc.code.trim()) {
         await MarkEntryModel.updateMany(
           { studentId: student._id, userId, subjectId: new Types.ObjectId(newSc.subjectId) },
