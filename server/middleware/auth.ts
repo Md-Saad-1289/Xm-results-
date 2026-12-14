@@ -1,5 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { verifyAuthToken } from '../auth';
+import {
+  AUTH_COOKIE_NAME,
+  buildClearSessionCookieHeader,
+  parseCookies,
+  verifyAuthToken
+} from '../auth';
 import { db } from '../db';
 import { AuthUser } from '../types';
 
@@ -11,35 +16,104 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
+const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function getExpectedHost(req: Request): string {
+  const forwardedHost = req.headers['x-forwarded-host'];
+  const rawHost = Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost || req.headers.host;
+  return typeof rawHost === 'string' ? rawHost.split(',')[0].trim().toLowerCase() : '';
+}
+
+function isOriginTrusted(req: Request): boolean {
+  const expectedHost = getExpectedHost(req);
+  const originHeader = req.headers.origin;
+  const refererHeader = req.headers.referer;
+
+  if (typeof originHeader === 'string' && originHeader) {
+    try {
+      const originHost = new URL(originHeader).host.toLowerCase();
+      if (!expectedHost || originHost !== expectedHost) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  } else if (typeof refererHeader === 'string' && refererHeader) {
+    try {
+      const refererHost = new URL(refererHeader).host.toLowerCase();
+      if (!expectedHost || refererHost !== expectedHost) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
+  const hasSameOriginHeader =
+    (typeof originHeader === 'string' && originHeader.length > 0) ||
+    (typeof refererHeader === 'string' && refererHeader.length > 0);
+
+  return hasCustomHeader || hasSameOriginHeader;
+}
+
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  let authSource: 'bearer' | 'cookie' | null = null;
   try {
+    let token = '';
     const authHeader = req.headers.authorization;
-    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
+      token = authHeader.slice(7).trim();
+      if (token) {
+        authSource = 'bearer';
+      }
+    }
+
+    if (!token) {
+      const cookies = parseCookies(req.headers.cookie);
+      if (cookies[AUTH_COOKIE_NAME]) {
+        token = cookies[AUTH_COOKIE_NAME];
+        authSource = 'cookie';
+      }
+    }
+
+    if (!token || !authSource) {
       return res.status(401).json({ error: 'অনুগ্রহ করে আপনার একাউন্টে লগইন করুন।' });
     }
 
-    const token = authHeader.slice(7).trim();
-    if (!token) {
-      return res.status(401).json({ error: 'অনুগ্রহ করে আপনার একাউন্টে লগইন করুন।' });
+    if (authSource === 'cookie' && MUTATING_METHODS.has(req.method.toUpperCase()) && !isOriginTrusted(req)) {
+      return res.status(403).json({ error: 'নিরাপত্তা যাচাইকরণ ব্যর্থ হয়েছে। পেজ রিলোড করে আবার চেষ্টা করুন।' });
     }
 
     const verified = verifyAuthToken(token);
     if (!verified) {
+      if (authSource === 'cookie') {
+        res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+      }
       return res.status(401).json({ error: 'সেশনের মেয়াদ শেষ হয়েছে বা টোকেন অবৈধ। আবার লগইন করুন।' });
     }
 
     const user = await db.getUserById(verified.userId);
     if (!user) {
+      if (authSource === 'cookie') {
+        res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+      }
       return res.status(401).json({ error: 'ব্যবহারকারী খুঁজে পাওয়া যায়নি। আবার লগইন করুন।' });
     }
 
     if (user.status === 'blocked') {
+      if (authSource === 'cookie') {
+        res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+      }
       return res.status(403).json({
         error: 'আপনার একাউন্টটি সাময়িকভাবে বন্ধ (Blocked) করা হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।'
       });
     }
 
     if ((user.tokenVersion ?? 0) !== verified.tokenVersion) {
+      if (authSource === 'cookie') {
+        res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+      }
       return res.status(401).json({ error: 'সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।' });
     }
 

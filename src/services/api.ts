@@ -28,9 +28,10 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
+async function request<T>(url: string, options?: RequestInit, suppressUnauthorized = false): Promise<T> {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
     ...(options?.headers as Record<string, string> | undefined)
   };
 
@@ -40,6 +41,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
   const res = await fetch(url, {
     ...options,
+    credentials: 'include',
     headers
   });
 
@@ -56,7 +58,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
       url.startsWith('/api/auth/register') ||
       url.startsWith('/api/auth/admin-setup');
     const isBlockedSession = res.status === 403 && typeof data?.error === 'string' && data.error.includes('Blocked');
-    if ((res.status === 401 || isBlockedSession) && !isAuthAttempt && unauthorizedHandler) {
+    if (!suppressUnauthorized && (res.status === 401 || isBlockedSession) && !isAuthAttempt && unauthorizedHandler) {
       unauthorizedHandler();
     }
     throw new Error(data.error || 'একটি ত্রুটি ঘটেছে। পুনরায় চেষ্টা করুন।');
@@ -87,8 +89,8 @@ export const api = {
       body: JSON.stringify({ name, mobileNo, password })
     });
   },
-  async getMe(): Promise<{ user: AuthUser }> {
-    return request<{ user: AuthUser }>('/api/auth/me');
+  async getMe(suppressUnauthorized = false): Promise<{ user: AuthUser }> {
+    return request<{ user: AuthUser }>('/api/auth/me', undefined, suppressUnauthorized);
   },
   async logout(): Promise<{ message: string }> {
     return request<{ message: string }>('/api/auth/logout', {

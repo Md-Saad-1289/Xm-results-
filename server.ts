@@ -21,6 +21,7 @@ async function startServer() {
   await connectDatabase();
 
   const app = express();
+  app.set('trust proxy', 1);
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   app.use(express.json());

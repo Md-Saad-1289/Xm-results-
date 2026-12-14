@@ -1,7 +1,15 @@
 import crypto from 'crypto';
 import { Router, Request, Response } from 'express';
 import { db } from '../db';
-import { hashPassword, normalizeMobileNo, signAuthToken, verifyPassword, revokeAuthToken } from '../auth';
+import {
+  buildClearSessionCookieHeader,
+  buildSessionCookieHeader,
+  hashPassword,
+  normalizeMobileNo,
+  revokeAuthToken,
+  signAuthToken,
+  verifyPassword
+} from '../auth';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 
 const router = Router();
@@ -41,6 +49,7 @@ router.post('/register', async (req: Request, res: Response) => {
     const passwordHash = hashPassword(password);
     const user = await db.createUser(name.trim(), normalizedMobile, passwordHash, 'user');
     const token = signAuthToken(user._id, user.tokenVersion ?? 0);
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
 
     res.status(201).json({
       token,
@@ -96,6 +105,7 @@ router.post('/login', async (req: Request, res: Response) => {
       }
 
       const token = signAuthToken(adminUser._id, adminUser.tokenVersion ?? 0);
+      res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
       return res.json({
         token,
         user: {
@@ -126,6 +136,7 @@ router.post('/login', async (req: Request, res: Response) => {
     }
 
     const token = signAuthToken(user._id, user.tokenVersion ?? 0);
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
     res.json({
       token,
       user: {
@@ -188,6 +199,7 @@ router.post('/admin-setup', async (req: Request, res: Response) => {
     }
 
     const token = signAuthToken(adminUser._id, adminUser.tokenVersion ?? 0);
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
     res.status(201).json({
       token,
       user: {
@@ -213,6 +225,7 @@ router.post('/logout', requireAuth, (req: AuthenticatedRequest, res: Response) =
   if (req.authToken) {
     revokeAuthToken(req.authToken.jti, req.authToken.exp);
   }
+  res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
   res.json({ message: 'সফলভাবে লগআউট সম্পন্ন হয়েছে।' });
 });
 

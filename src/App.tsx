@@ -20,6 +20,7 @@ const TAB_TITLES: Record<WorkspaceTab, string> = {
 export default function App() {
   const [pathname, navigate] = usePathname();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(false);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -46,6 +47,29 @@ export default function App() {
     setUnauthorizedHandler(clearSessionState);
     return () => setUnauthorizedHandler(null);
   }, [clearSessionState]);
+
+  // Restore active session from HttpOnly cookie on browser reload
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const { user } = await api.getMe(true);
+        if (!active) return;
+        setCurrentUser(user);
+        setPendingRedirectPath(null);
+      } catch {
+        if (!active) return;
+        setCurrentUser(null);
+      } finally {
+        if (active) {
+          setAuthChecking(false);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Load projects only for the authenticated user
   const loadProjects = useCallback(async () => {
@@ -75,6 +99,8 @@ export default function App() {
 
   // Canonical URL synchronization for logged-out & logged-in states
   useEffect(() => {
+    if (authChecking) return;
+
     if (!currentUser) {
       if (route?.page === 'register') {
         if (pathname !== '/register') navigate('/register', true);
@@ -100,7 +126,7 @@ export default function App() {
     if (pathname !== canonical) {
       navigate(canonical, true);
     }
-  }, [currentUser, route, pathname, navigate]);
+  }, [authChecking, currentUser, route, pathname, navigate]);
 
   // Redirect to /projects if URL points to a non-existent or unowned project once loaded
   useEffect(() => {
@@ -234,6 +260,14 @@ export default function App() {
     },
     [activeWorkspaceProjectId, navigate]
   );
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="text-sm text-slate-500 animate-pulse">সেশন যাচাই হচ্ছে...</div>
+      </div>
+    );
+  }
 
   if (!currentUser) {
     const authMode: 'login' | 'register' | 'admin-setup' =

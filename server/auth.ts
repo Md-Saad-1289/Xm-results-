@@ -134,3 +134,32 @@ export function revokeAuthToken(jti: string, exp: number): void {
   }
   revokedTokens.set(jti, exp);
 }
+
+export const AUTH_COOKIE_NAME = 'xm_session';
+const TOKEN_TTL_SECONDS = Math.floor(TOKEN_TTL_MS / 1000);
+
+export function parseCookies(cookieHeader: unknown): Record<string, string> {
+  if (typeof cookieHeader !== 'string' || !cookieHeader) return {};
+  const cookies: Record<string, string> = {};
+  for (const pair of cookieHeader.split(';')) {
+    const idx = pair.indexOf('=');
+    if (idx === -1) continue;
+    const key = pair.slice(0, idx).trim();
+    const val = pair.slice(idx + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(val);
+    } catch {
+      cookies[key] = val;
+    }
+  }
+  return cookies;
+}
+
+export function buildSessionCookieHeader(token: string): string {
+  return `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${TOKEN_TTL_SECONDS}; SameSite=None; Secure; Partitioned`;
+}
+
+export function buildClearSessionCookieHeader(): string {
+  return `${AUTH_COOKIE_NAME}=; Path=/; HttpOnly; Max-Age=0; SameSite=None; Secure; Partitioned`;
+}
