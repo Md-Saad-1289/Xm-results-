@@ -55,9 +55,14 @@ export function calculateStudentResult(
     totalFullMarks += subject.totalMarks;
     const markEntry = studentMarks.find(m => m.subjectId === subject._id);
     const codeObj = student.subjectCodes.find(sc => sc.subjectId === subject._id);
-    const highest = highestMarksMap?.has(subject._id) ? highestMarksMap.get(subject._id)! : null;
+    const isCompulsoryPass = subject.isCompulsoryPass !== false;
+    const highest = highestMarksMap?.has(subject._id)
+      ? highestMarksMap.get(subject._id)!
+      : !isCompulsoryPass
+      ? 0
+      : null;
 
-    if (!markEntry) {
+    if (!markEntry && isCompulsoryPass) {
       hasPending = true;
       return {
         subjectId: subject._id,
@@ -74,14 +79,15 @@ export function calculateStudentResult(
       };
     }
 
-    const obtained = markEntry.obtainedMarks;
+    const obtained = markEntry ? markEntry.obtainedMarks : 0;
     totalObtainedMarks += obtained;
 
     const { grade, gradePoint } = calculateSubjectGrade(obtained, subject.totalMarks, subject.passMarks);
-    const percentage = Math.round(((obtained / subject.totalMarks) * 100) * 100) / 100;
+    const percentage = subject.totalMarks > 0
+      ? Math.round(((obtained / subject.totalMarks) * 100) * 100) / 100
+      : 0;
 
     const isPass = grade !== 'F' && obtained >= subject.passMarks;
-    const isCompulsoryPass = subject.isCompulsoryPass !== false;
     if (!isPass && isCompulsoryPass) {
       hasFail = true;
     }
@@ -99,7 +105,7 @@ export function calculateStudentResult(
       grade,
       gradePoint,
       status: isPass ? 'Pass' : 'Fail',
-      kataCode: markEntry.kataCode || codeObj?.code
+      kataCode: markEntry?.kataCode || codeObj?.code
     };
   });
 

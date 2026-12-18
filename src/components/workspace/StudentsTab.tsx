@@ -177,8 +177,11 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
     for (const sub of subjects) {
       const c = (codes[sub._id] || '').trim();
       if (!c) {
-        setFormError(`"${sub.name}" বিষয়ের জন্য খাতার কোড দেওয়া বাধ্যতামূলক।`);
-        return;
+        if (sub.isCompulsoryPass !== false) {
+          setFormError(`"${sub.name}" বিষয়ের জন্য খাতার কোড দেওয়া বাধ্যতামূলক।`);
+          return;
+        }
+        continue;
       }
       const upper = c.toUpperCase();
       if (internalSet.has(upper)) {
@@ -633,14 +636,21 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-slate-500 mb-3">
-                    প্রতিটি বিষয়ের প্রাপ্ত নম্বর সরাসরি দিন (আলাদা খাতার কোডের প্রয়োজন নেই)। ফাঁকা রাখলে অপেক্ষমাণ থাকবে।
+                    প্রতিটি বিষয়ের প্রাপ্ত নম্বর সরাসরি দিন। পাস বাধ্যতামূলক নয় এমন বিষয় ফাঁকা রাখলে ০ হিসেবে গণনা হবে।
                   </p>
 
                   <div className="space-y-2.5 max-h-56 sm:max-h-60 overflow-y-auto pr-1">
                     {subjects.map((sub) => (
                       <div key={sub._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
                         <div className="min-w-0 flex-1">
-                          <span className="text-sm font-semibold text-slate-800 block truncate">{sub.name}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-semibold text-slate-800 truncate">{sub.name}</span>
+                            {sub.isCompulsoryPass === false && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                                পাস বাধ্যতামূলক নয়
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-slate-500 font-mono-numbers">পূর্ণমান: {sub.totalMarks} · পাস: {sub.passMarks}</span>
                         </div>
                         <div className="w-full sm:w-40 shrink-0">
@@ -652,7 +662,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                             step="any"
                             value={directMarks[sub._id] ?? ''}
                             onChange={(e) => handleDirectMarkChange(sub._id, e.target.value)}
-                            placeholder={`০ – ${sub.totalMarks}`}
+                            placeholder={sub.isCompulsoryPass === false ? `০ (ফাঁকা = ০)` : `০ – ${sub.totalMarks}`}
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-semibold min-h-[40px]"
                           />
                         </div>
@@ -676,14 +686,21 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                     </button>
                   </div>
                   <p className="text-xs text-slate-500 mb-3">
-                    প্রতিটি বিষয়ের জন্য একটি অনন্য কোড দিন। একই প্রজেক্টে এই কোড অন্য কেউ ব্যবহার করতে পারবে না।
+                    প্রতিটি আবশ্যিক বিষয়ের জন্য একটি অনন্য কোড দিন। পাস বাধ্যতামূলক নয় এমন বিষয় ফাঁকা রাখলে ০ হিসেবে গণনা হবে।
                   </p>
 
                   <div className="space-y-2.5 max-h-56 sm:max-h-60 overflow-y-auto pr-1">
                     {subjects.map((sub) => (
                       <div key={sub._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
                         <div className="min-w-0 flex-1">
-                          <span className="text-sm font-semibold text-slate-800 block truncate">{sub.name}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-semibold text-slate-800 truncate">{sub.name}</span>
+                            {sub.isCompulsoryPass === false && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                                পাস বাধ্যতামূলক নয়
+                              </span>
+                            )}
+                          </div>
                           <span className="text-[11px] text-slate-500 font-mono-numbers">পূর্ণমান: {sub.totalMarks} · পাস: {sub.passMarks}</span>
                         </div>
                         <div className="w-full sm:w-40 shrink-0">
@@ -691,7 +708,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                             type="text"
                             value={codes[sub._id] || ''}
                             onChange={(e) => handleCodeChange(sub._id, e.target.value)}
-                            placeholder="কোড: B101"
+                            placeholder={sub.isCompulsoryPass === false ? 'ঐচ্ছিক (ফাঁকা = ০)' : 'কোড: B101'}
                             autoCapitalize="characters"
                             autoCorrect="off"
                             className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers uppercase font-semibold min-h-[40px]"

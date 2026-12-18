@@ -157,8 +157,11 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
         seenSubjectIds.add(sc.subjectId);
       }
 
-      // Verify all subjects have codes provided
+      sanitizedCodes = sanitizedCodes.filter(sc => sc.code.trim());
+
+      // Verify all compulsory subjects have codes provided (optional subjects can be left blank)
       for (const sub of currentSubjects) {
+        if (sub.isCompulsoryPass === false) continue;
         const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
         if (!found) {
           return res.status(400).json({ error: `"${sub.name}" বিষয়ের খাতার কোড দেওয়া আবশ্যক।` });
@@ -257,7 +260,10 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
         seenSubjectIds.add(sc.subjectId);
       }
 
+      sanitizedCodes = sanitizedCodes.filter(sc => sc.code.trim());
+
       for (const sub of currentSubjects) {
+        if (sub.isCompulsoryPass === false) continue;
         const found = sanitizedCodes.find(sc => sc.subjectId === sub._id && sc.code.trim());
         if (!found) {
           return res.status(400).json({ error: `"${sub.name}" বিষয়ের খাতার কোড দেওয়া আবশ্যক।` });
