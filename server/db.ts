@@ -58,6 +58,7 @@ interface SubjectDoc extends Document {
   name: string;
   totalMarks: number;
   passMarks: number;
+  isCompulsoryPass: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -116,6 +117,7 @@ export const SubjectMongooseSchema = new Schema<SubjectDoc>({
   name: { type: String, required: true, trim: true },
   totalMarks: { type: Number, required: true, min: 1 },
   passMarks: { type: Number, required: true, min: 0 },
+  isCompulsoryPass: { type: Boolean, default: true },
 }, { timestamps: true });
 
 export const StudentMongooseSchema = new Schema<StudentDoc>({
@@ -177,8 +179,8 @@ export interface IDatabaseAdapter {
   // Subjects (scoped by userId & projectId)
   getSubjects(projectId: string, userId: string): Promise<ISubject[]>;
   getSubjectById(id: string, userId: string): Promise<ISubject | null>;
-  createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject>;
-  updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null>;
+  createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number, isCompulsoryPass?: boolean): Promise<ISubject>;
+  updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number, isCompulsoryPass?: boolean): Promise<ISubject | null>;
   deleteSubject(id: string, userId: string): Promise<{ success: boolean; marksCount: number }>;
 
   // Students (scoped by userId & projectId)
@@ -299,6 +301,7 @@ function mapSubject(doc: SubjectDoc): ISubject {
     name: doc.name,
     totalMarks: doc.totalMarks,
     passMarks: doc.passMarks,
+    isCompulsoryPass: doc.isCompulsoryPass !== false,
     createdAt: safeIsoDate(doc.createdAt),
     updatedAt: safeIsoDate(doc.updatedAt)
   };
@@ -631,7 +634,14 @@ class MongoDatabase implements IDatabaseAdapter {
     return doc ? mapSubject(doc) : null;
   }
 
-  async createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
+  async createSubject(
+    projectId: string,
+    userId: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass: boolean = true
+  ): Promise<ISubject> {
     if (!this.isValidId(projectId) || !this.isValidId(userId)) throw new Error('অবৈধ প্রজেক্ট আইডি।');
     const projectExists = await ProjectModel.exists({ _id: projectId, userId });
     if (!projectExists) {
@@ -650,12 +660,20 @@ class MongoDatabase implements IDatabaseAdapter {
       projectId,
       name: trimmedName,
       totalMarks: Number(totalMarks),
-      passMarks: Number(passMarks)
+      passMarks: Number(passMarks),
+      isCompulsoryPass: isCompulsoryPass !== false
     });
     return mapSubject(doc);
   }
 
-  async updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
+  async updateSubject(
+    id: string,
+    userId: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass?: boolean
+  ): Promise<ISubject | null> {
     if (!this.isValidId(id) || !this.isValidId(userId)) return null;
     const subject = await SubjectModel.findOne({ _id: id, userId });
     if (!subject) return null;
@@ -677,6 +695,9 @@ class MongoDatabase implements IDatabaseAdapter {
     subject.name = trimmedName;
     subject.totalMarks = tMarks;
     subject.passMarks = Number(passMarks);
+    if (isCompulsoryPass !== undefined) {
+      subject.isCompulsoryPass = isCompulsoryPass !== false;
+    }
     await subject.save();
     return mapSubject(subject);
   }
@@ -1423,15 +1444,23 @@ class JsonDatabase implements IDatabaseAdapter {
   async getSubjects(projectId: string, userId: string): Promise<ISubject[]> {
     return this.data.subjects
       .filter(s => s.projectId === projectId && s.userId === userId)
+      .map(s => ({ ...s, isCompulsoryPass: s.isCompulsoryPass !== false }))
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   }
 
   async getSubjectById(id: string, userId: string): Promise<ISubject | null> {
     const sub = this.data.subjects.find(s => s._id === id && s.userId === userId);
-    return sub ? { ...sub } : null;
+    return sub ? { ...sub, isCompulsoryPass: sub.isCompulsoryPass !== false } : null;
   }
 
-  async createSubject(projectId: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject> {
+  async createSubject(
+    projectId: string,
+    userId: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass: boolean = true
+  ): Promise<ISubject> {
     const project = this.data.projects.find(p => p._id === projectId && p.userId === userId);
     if (!project) {
       throw new Error('প্রজেক্ট পাওয়া যায়নি।');
@@ -1453,6 +1482,7 @@ class JsonDatabase implements IDatabaseAdapter {
       name: trimmedName,
       totalMarks: Number(totalMarks),
       passMarks: Number(passMarks),
+      isCompulsoryPass: isCompulsoryPass !== false,
       createdAt: now,
       updatedAt: now
     };
@@ -1461,7 +1491,14 @@ class JsonDatabase implements IDatabaseAdapter {
     return newSubject;
   }
 
-  async updateSubject(id: string, userId: string, name: string, totalMarks: number, passMarks: number): Promise<ISubject | null> {
+  async updateSubject(
+    id: string,
+    userId: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass?: boolean
+  ): Promise<ISubject | null> {
     const index = this.data.subjects.findIndex(s => s._id === id && s.userId === userId);
     if (index === -1) return null;
 
@@ -1485,9 +1522,14 @@ class JsonDatabase implements IDatabaseAdapter {
     subject.name = trimmedName;
     subject.totalMarks = tMarks;
     subject.passMarks = Number(passMarks);
+    if (isCompulsoryPass !== undefined) {
+      subject.isCompulsoryPass = isCompulsoryPass !== false;
+    } else if (subject.isCompulsoryPass === undefined) {
+      subject.isCompulsoryPass = true;
+    }
     subject.updatedAt = new Date().toISOString();
     this.save();
-    return { ...subject };
+    return { ...subject, isCompulsoryPass: subject.isCompulsoryPass !== false };
   }
 
   async deleteSubject(id: string, userId: string): Promise<{ success: boolean; marksCount: number }> {

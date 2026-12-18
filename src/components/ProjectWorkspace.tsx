@@ -82,13 +82,13 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   }, [loadProjectData]);
 
   // Subject Actions
-  const handleAddSubject = async (name: string, totalMarks: number, passMarks: number) => {
-    await api.createSubject(project._id, name, totalMarks, passMarks);
+  const handleAddSubject = async (name: string, totalMarks: number, passMarks: number, isCompulsoryPass: boolean) => {
+    await api.createSubject(project._id, name, totalMarks, passMarks, isCompulsoryPass);
     await loadProjectData();
   };
 
-  const handleUpdateSubject = async (id: string, name: string, totalMarks: number, passMarks: number) => {
-    await api.updateSubject(project._id, id, name, totalMarks, passMarks);
+  const handleUpdateSubject = async (id: string, name: string, totalMarks: number, passMarks: number, isCompulsoryPass: boolean) => {
+    await api.updateSubject(project._id, id, name, totalMarks, passMarks, isCompulsoryPass);
     await loadProjectData();
   };
 

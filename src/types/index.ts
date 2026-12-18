@@ -73,6 +73,7 @@ export interface Subject {
   name: string;
   totalMarks: number;
   passMarks: number;
+  isCompulsoryPass?: boolean;
   createdAt: string;
   updatedAt: string;
 }

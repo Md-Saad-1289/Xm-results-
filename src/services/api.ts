@@ -186,16 +186,29 @@ export const api = {
   async getSubjects(projectId: string): Promise<Subject[]> {
     return request<Subject[]>(`/api/projects/${projectId}/subjects`);
   },
-  async createSubject(projectId: string, name: string, totalMarks: number, passMarks: number): Promise<Subject> {
+  async createSubject(
+    projectId: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass: boolean = true
+  ): Promise<Subject> {
     return request<Subject>(`/api/projects/${projectId}/subjects`, {
       method: 'POST',
-      body: JSON.stringify({ name, totalMarks, passMarks })
+      body: JSON.stringify({ name, totalMarks, passMarks, isCompulsoryPass })
     });
   },
-  async updateSubject(projectId: string, id: string, name: string, totalMarks: number, passMarks: number): Promise<Subject> {
+  async updateSubject(
+    projectId: string,
+    id: string,
+    name: string,
+    totalMarks: number,
+    passMarks: number,
+    isCompulsoryPass: boolean = true
+  ): Promise<Subject> {
     return request<Subject>(`/api/projects/${projectId}/subjects/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ name, totalMarks, passMarks })
+      body: JSON.stringify({ name, totalMarks, passMarks, isCompulsoryPass })
     });
   },
   async deleteSubject(projectId: string, id: string): Promise<{ message: string; marksRemoved: number }> {

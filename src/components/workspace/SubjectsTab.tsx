@@ -6,8 +6,8 @@ import { ConfirmationModal } from '../ConfirmationModal';
 interface SubjectsTabProps {
   subjects: Subject[];
   loading: boolean;
-  onAddSubject: (name: string, totalMarks: number, passMarks: number) => Promise<void>;
-  onUpdateSubject: (id: string, name: string, totalMarks: number, passMarks: number) => Promise<void>;
+  onAddSubject: (name: string, totalMarks: number, passMarks: number, isCompulsoryPass: boolean) => Promise<void>;
+  onUpdateSubject: (id: string, name: string, totalMarks: number, passMarks: number, isCompulsoryPass: boolean) => Promise<void>;
   onDeleteSubject: (id: string) => Promise<void>;
 }
 
@@ -24,6 +24,7 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
   const [name, setName] = useState('');
   const [totalMarks, setTotalMarks] = useState<string>('');
   const [passMarks, setPassMarks] = useState<string>('');
+  const [isCompulsoryPass, setIsCompulsoryPass] = useState<boolean>(true);
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -38,6 +39,7 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
     setName('');
     setTotalMarks('');
     setPassMarks('');
+    setIsCompulsoryPass(true);
     setFormError('');
     setIsModalOpen(true);
   };
@@ -47,6 +49,7 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
     setName(sub.name);
     setTotalMarks(String(sub.totalMarks));
     setPassMarks(String(sub.passMarks));
+    setIsCompulsoryPass(sub.isCompulsoryPass !== false);
     setFormError('');
     setIsModalOpen(true);
   };
@@ -82,9 +85,9 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
     try {
       setIsSubmitting(true);
       if (editingSubject) {
-        await onUpdateSubject(editingSubject._id, name.trim(), tMarks, pMarks);
+        await onUpdateSubject(editingSubject._id, name.trim(), tMarks, pMarks, isCompulsoryPass);
       } else {
-        await onAddSubject(name.trim(), tMarks, pMarks);
+        await onAddSubject(name.trim(), tMarks, pMarks, isCompulsoryPass);
       }
       setIsModalOpen(false);
     } catch (err: any) {
@@ -170,7 +173,14 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                 className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-2xs flex items-center justify-between gap-3"
               >
                 <div className="min-w-0 flex-1">
-                  <h4 className="font-semibold text-slate-900 text-sm truncate">{sub.name}</h4>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="font-semibold text-slate-900 text-sm truncate">{sub.name}</h4>
+                    {sub.isCompulsoryPass === false && (
+                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                        পাস বাধ্যতামূলক নয়
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-2 mt-1 text-xs text-slate-600 font-mono-numbers">
                     <span>পূর্ণমান: <strong>{sub.totalMarks}</strong></span>
                     <span>·</span>
@@ -215,7 +225,14 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                   {subjects.map((sub) => (
                     <tr key={sub._id} className="hover:bg-slate-50/60 transition-colors">
                       <td className="py-3.5 px-5 font-medium text-slate-900">
-                        {sub.name}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span>{sub.name}</span>
+                          {sub.isCompulsoryPass === false && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                              পাস বাধ্যতামূলক নয়
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono-numbers text-slate-700">
                         {sub.totalMarks}
@@ -322,6 +339,23 @@ export const SubjectsTab: React.FC<SubjectsTabProps> = ({
                   />
                 </div>
               </div>
+
+              <label className="flex items-start gap-2.5 p-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isCompulsoryPass}
+                  onChange={(e) => setIsCompulsoryPass(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600 cursor-pointer shrink-0"
+                />
+                <div className="min-w-0">
+                  <span className="block text-xs font-semibold text-slate-800">
+                    এই বিষয়ে অবশ্যই পাস করতে হবে
+                  </span>
+                  <span className="block text-[11px] text-slate-500 mt-0.5 leading-relaxed">
+                    টিক দেওয়া থাকলে এই বিষয়ে পাস না করলে চূড়ান্ত ফলাফল ফেল আসবে। টিক তুলে দিলে এই বিষয়ে পাস না করলেও বাকি বিষয়ের ওপর ভিত্তি করে চূড়ান্ত ফলাফল হিসাব হবে।
+                  </span>
+                </div>
+              </label>
 
               <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button

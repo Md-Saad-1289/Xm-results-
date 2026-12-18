@@ -21,7 +21,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!._id;
     const { projectId } = req.params;
-    const { name, totalMarks, passMarks } = req.body ?? {};
+    const { name, totalMarks, passMarks, isCompulsoryPass } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'বিষয়ের নাম অবশ্যই দিতে হবে।' });
@@ -47,7 +47,8 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'পাস নম্বর কখনো পূর্ণমান (Total Marks)-এর বেশি হতে পারবে না।' });
     }
 
-    const newSubject = await db.createSubject(projectId, userId, name, tMarks, pMarks);
+    const compulsoryPass = isCompulsoryPass !== false;
+    const newSubject = await db.createSubject(projectId, userId, name, tMarks, pMarks, compulsoryPass);
     res.status(201).json(newSubject);
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'বিষয় যোগ করতে ব্যর্থ হয়েছে।' });
@@ -59,7 +60,7 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!._id;
     const { projectId, id } = req.params;
-    const { name, totalMarks, passMarks } = req.body ?? {};
+    const { name, totalMarks, passMarks, isCompulsoryPass } = req.body ?? {};
 
     const existing = await db.getSubjectById(id, userId);
     if (!existing || existing.projectId !== projectId) {
@@ -90,7 +91,8 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
       return res.status(400).json({ error: 'পাস নম্বর কখনো পূর্ণমান (Total Marks)-এর বেশি হতে পারবে না।' });
     }
 
-    const updated = await db.updateSubject(id, userId, name, tMarks, pMarks);
+    const compulsoryPass = isCompulsoryPass !== undefined ? isCompulsoryPass !== false : existing.isCompulsoryPass !== false;
+    const updated = await db.updateSubject(id, userId, name, tMarks, pMarks, compulsoryPass);
     if (!updated) {
       return res.status(404).json({ error: 'বিষয়টি পাওয়া যায়নি।' });
     }

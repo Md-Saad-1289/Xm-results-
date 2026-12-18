@@ -81,7 +81,8 @@ export function calculateStudentResult(
     const percentage = Math.round(((obtained / subject.totalMarks) * 100) * 100) / 100;
 
     const isPass = grade !== 'F' && obtained >= subject.passMarks;
-    if (!isPass) {
+    const isCompulsoryPass = subject.isCompulsoryPass !== false;
+    if (!isPass && isCompulsoryPass) {
       hasFail = true;
     }
 

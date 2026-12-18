@@ -81,6 +81,7 @@ export interface ISubject {
   name: string;
   totalMarks: number;
   passMarks: number;
+  isCompulsoryPass?: boolean;
   createdAt: string;
   updatedAt: string;
 }
