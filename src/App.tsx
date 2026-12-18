@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { AuthResponse, AuthUser, Project } from './types';
+import { AuthResponse, AuthUser, Project, ProjectEntryMode } from './types';
 import { api, setAuthToken, setUnauthorizedHandler } from './services/api';
 import { AuthScreen } from './components/AuthScreen';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -227,6 +227,11 @@ export default function App() {
     setProjects(prev => prev.map(p => (p._id === id ? updated : p)));
   };
 
+  const handleChangeEntryMode = async (id: string, entryMode: ProjectEntryMode) => {
+    const updated = await api.updateProjectEntryMode(id, entryMode);
+    setProjects(prev => prev.map(p => (p._id === id ? updated : p)));
+  };
+
   const handleDeleteProject = async (id: string) => {
     await api.deleteProject(id);
     if (route?.page === 'workspace' && route.projectId === id) {
@@ -329,6 +334,7 @@ export default function App() {
         onNavigateResultView={handleNavigateResultView}
         onBackToDashboard={handleBackToDashboard}
         onUpdateProject={handleUpdateProject}
+        onChangeEntryMode={handleChangeEntryMode}
         onLogout={handleLogout}
       />
     );

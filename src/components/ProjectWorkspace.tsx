@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { AuthUser, Project, Subject, Student, MarkEntry, ProjectOverview, StudentResult } from '../types';
+import { AuthUser, Project, ProjectEntryMode, Subject, Student, MarkEntry, ProjectOverview, StudentResult } from '../types';
 import { api } from '../services/api';
 import { OverviewTab } from './workspace/OverviewTab';
 import { SubjectsTab } from './workspace/SubjectsTab';
@@ -26,6 +26,7 @@ interface ProjectWorkspaceProps {
     totalWorkingDays: number,
     meta?: { instituteName?: string; examName?: string; className?: string; sectionName?: string }
   ) => Promise<void>;
+  onChangeEntryMode: (id: string, entryMode: ProjectEntryMode) => Promise<void>;
   onLogout: () => void;
 }
 
@@ -39,6 +40,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
   onNavigateResultView,
   onBackToDashboard,
   onUpdateProject,
+  onChangeEntryMode,
   onLogout
 }) => {
   const [overview, setOverview] = useState<ProjectOverview | null>(null);
@@ -105,14 +107,20 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     await loadProjectData();
   };
 
+  const handleSwitchEntryMode = async (entryMode: ProjectEntryMode) => {
+    await onChangeEntryMode(project._id, entryMode);
+    await loadProjectData();
+  };
+
   // Student Actions
   const handleAddStudent = async (
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ) => {
-    await api.createStudent(project._id, name, subjectCodes, totalAttendance, meta);
+    await api.createStudent(project._id, name, subjectCodes, totalAttendance, meta, subjectMarks);
     await loadProjectData();
   };
 
@@ -121,9 +129,10 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ) => {
-    await api.updateStudent(project._id, id, name, subjectCodes, totalAttendance, meta);
+    await api.updateStudent(project._id, id, name, subjectCodes, totalAttendance, meta, subjectMarks);
     await loadProjectData();
   };
 
@@ -250,6 +259,7 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
               overview={overview}
               loading={loading}
               onUpdateProject={handleUpdateProjectDetails}
+              onChangeEntryMode={handleSwitchEntryMode}
             />
           )}
 
@@ -267,6 +277,8 @@ export const ProjectWorkspace: React.FC<ProjectWorkspaceProps> = ({
             <StudentsTab
               students={students}
               subjects={subjects}
+              markEntries={markEntries}
+              entryMode={project.entryMode || overview?.entryMode || 'kata-code'}
               totalWorkingDays={project.totalWorkingDays}
               loading={loading}
               onAddStudent={handleAddStudent}

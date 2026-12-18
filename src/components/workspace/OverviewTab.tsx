@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { ProjectOverview } from '../../types';
-import { BookOpen, Users, FileCheck2, Calendar, Save, CheckCircle2, AlertCircle } from 'lucide-react';
+import { ProjectEntryMode, ProjectOverview } from '../../types';
+import { BookOpen, Users, FileCheck2, Calendar, Save, CheckCircle2, AlertCircle, Hash, ClipboardEdit, ArrowLeftRight } from 'lucide-react';
 
 interface OverviewTabProps {
   overview: ProjectOverview | null;
@@ -10,12 +10,14 @@ interface OverviewTabProps {
     totalWorkingDays: number,
     meta?: { instituteName?: string; examName?: string; className?: string; sectionName?: string }
   ) => Promise<void>;
+  onChangeEntryMode: (entryMode: ProjectEntryMode) => Promise<void>;
 }
 
 export const OverviewTab: React.FC<OverviewTabProps> = ({
   overview,
   loading,
-  onUpdateProject
+  onUpdateProject,
+  onChangeEntryMode
 }) => {
   const [name, setName] = useState('');
   const [totalWorkingDays, setTotalWorkingDays] = useState<number | ''>('');
@@ -25,6 +27,9 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
   const [sectionName, setSectionName] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSwitchingMode, setIsSwitchingMode] = useState(false);
+  const [modeError, setModeError] = useState<string | null>(null);
+  const [modeSuccess, setModeSuccess] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -146,6 +151,140 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Entry Mode Switching Card */}
+      {(() => {
+        const currentMode: ProjectEntryMode = overview.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code';
+        const nextMode: ProjectEntryMode = currentMode === 'kata-code' ? 'direct-marks' : 'kata-code';
+
+        const handleModeSwitch = async (targetMode: ProjectEntryMode) => {
+          if (isSwitchingMode || targetMode === currentMode) return;
+          try {
+            setIsSwitchingMode(true);
+            setModeError(null);
+            setModeSuccess(null);
+            await onChangeEntryMode(targetMode);
+            setModeSuccess(
+              targetMode === 'direct-marks'
+                ? 'সরাসরি নম্বর পদ্ধতি চালু করা হয়েছে! এখন শিক্ষার্থী যোগ করার সময়ই সরাসরি নম্বর দিতে পারবেন।'
+                : 'খাতার কোড পদ্ধতি চালু করা হয়েছে! এখন খাতার কোডের মাধ্যমে নম্বর এন্ট্রি করতে পারবেন।'
+            );
+          } catch (err: any) {
+            setModeError(err?.message || 'মোড পরিবর্তন করতে সমস্যা হয়েছে।');
+          } finally {
+            setIsSwitchingMode(false);
+          }
+        };
+
+        return (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">নম্বর এন্ট্রি পদ্ধতি (Mode)</h3>
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                      currentMode === 'direct-marks'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-blue-50 text-blue-700 border border-blue-200'
+                    }`}
+                  >
+                    {currentMode === 'direct-marks' ? 'সরাসরি নম্বর' : 'খাতার কোড'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {currentMode === 'direct-marks'
+                    ? 'বর্তমানে শিক্ষার্থী যোগ করার সময়ই সরাসরি বিষয়ভিত্তিক নম্বর দেওয়া যাবে (খাতার কোডের প্রয়োজন নেই)।'
+                    : 'বর্তমানে প্রতিটি শিক্ষার্থীর খাতার কোড ব্যবহার করে নম্বর এন্ট্রি ও ফলাফল হিসাব করা হচ্ছে।'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={isSwitchingMode}
+                onClick={() => handleModeSwitch(nextMode)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 active:bg-slate-950 disabled:opacity-50 rounded-lg transition-colors cursor-pointer shrink-0 shadow-xs"
+              >
+                <ArrowLeftRight className="w-4 h-4 shrink-0" />
+                <span>
+                  {isSwitchingMode
+                    ? 'পরিবর্তন হচ্ছে...'
+                    : currentMode === 'kata-code'
+                    ? 'সরাসরি নম্বর মোডে সুইচ করুন'
+                    : 'খাতার কোড মোডে সুইচ করুন'}
+                </span>
+              </button>
+            </div>
+
+            {/* Two-option visual selector */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isSwitchingMode}
+                onClick={() => handleModeSwitch('kata-code')}
+                className={`flex items-start gap-3 p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                  currentMode === 'kata-code'
+                    ? 'border-blue-600 bg-blue-50/60 ring-1 ring-blue-600'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/70'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                    currentMode === 'kata-code' ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  <Hash className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">খাতার কোড পদ্ধতি</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    শিক্ষার্থীর বিষয়ভিত্তিক অনন্য খাতার কোড দিয়ে নম্বর এন্ট্রি।
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSwitchingMode}
+                onClick={() => handleModeSwitch('direct-marks')}
+                className={`flex items-start gap-3 p-3 rounded-lg border text-left transition-all cursor-pointer ${
+                  currentMode === 'direct-marks'
+                    ? 'border-emerald-600 bg-emerald-50/60 ring-1 ring-emerald-600'
+                    : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/70'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                    currentMode === 'direct-marks' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'
+                  }`}
+                >
+                  <ClipboardEdit className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-sm font-bold text-slate-900">সরাসরি নম্বর পদ্ধতি</div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    শিক্ষার্থী যোগ বা সম্পাদনার সময়ই সরাসরি নম্বর দিন (খাতার কোড ছাড়া)।
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {modeSuccess && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{modeSuccess}</span>
+              </div>
+            )}
+
+            {modeError && (
+              <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{modeError}</span>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Project Information Update Form */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 shadow-xs">

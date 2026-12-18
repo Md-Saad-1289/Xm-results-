@@ -9,6 +9,7 @@ import {
   AdminStats,
   AdminUserSummary,
   AdminUserProjectDetail,
+  ProjectEntryMode,
   IProject,
   ISubject,
   IStudent,
@@ -33,6 +34,7 @@ interface ProjectDoc extends Document {
   userId: Types.ObjectId;
   name: string;
   totalWorkingDays: number;
+  entryMode: ProjectEntryMode;
   instituteName: string;
   examName: string;
   className: string;
@@ -42,6 +44,7 @@ interface ProjectDoc extends Document {
 }
 
 export interface ProjectMetaUpdate {
+  entryMode?: ProjectEntryMode;
   instituteName?: string;
   examName?: string;
   className?: string;
@@ -100,6 +103,7 @@ export const ProjectMongooseSchema = new Schema<ProjectDoc>({
   userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   name: { type: String, required: true, trim: true },
   totalWorkingDays: { type: Number, required: true, min: 0 },
+  entryMode: { type: String, enum: ['kata-code', 'direct-marks'], default: 'kata-code' },
   instituteName: { type: String, default: '', trim: true },
   examName: { type: String, default: '', trim: true },
   className: { type: String, default: '', trim: true },
@@ -132,7 +136,7 @@ export const MarkEntryMongooseSchema = new Schema<MarkEntryDoc>({
   projectId: { type: Schema.Types.ObjectId, ref: 'Project', required: true, index: true },
   studentId: { type: Schema.Types.ObjectId, ref: 'Student', required: true },
   subjectId: { type: Schema.Types.ObjectId, ref: 'Subject', required: true },
-  kataCode: { type: String, required: true, trim: true },
+  kataCode: { type: String, default: '', trim: true },
   obtainedMarks: { type: Number, required: true, min: 0 },
 }, { timestamps: true });
 
@@ -167,6 +171,7 @@ export interface IDatabaseAdapter {
   getProjectById(id: string, userId: string): Promise<IProject | null>;
   createProject(userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject>;
   updateProject(id: string, userId: string, name: string, totalWorkingDays: number, meta?: ProjectMetaUpdate): Promise<IProject | null>;
+  updateProjectEntryMode(id: string, userId: string, entryMode: ProjectEntryMode): Promise<IProject | null>;
   deleteProject(id: string, userId: string): Promise<boolean>;
 
   // Subjects (scoped by userId & projectId)
@@ -196,6 +201,12 @@ export interface IDatabaseAdapter {
     meta?: { rollNo?: string; studentCode?: string }
   ): Promise<IStudent | null>;
   deleteStudent(id: string, userId: string): Promise<boolean>;
+  syncStudentDirectMarks(
+    projectId: string,
+    userId: string,
+    studentId: string,
+    subjectMarks: { subjectId: string; obtainedMarks: number }[]
+  ): Promise<void>;
 
   // Kata Code & Mark Entries (scoped by userId & projectId)
   identifyKataCode(projectId: string, userId: string, code: string): Promise<{
@@ -214,6 +225,7 @@ export interface IDatabaseAdapter {
   getProjectOverview(projectId: string, userId: string): Promise<{
     projectName: string;
     totalWorkingDays: number;
+    entryMode: ProjectEntryMode;
     instituteName: string;
     examName: string;
     className: string;
@@ -269,6 +281,7 @@ function mapProject(doc: ProjectDoc): IProject {
     userId: safeIdString(doc.userId),
     name: doc.name,
     totalWorkingDays: doc.totalWorkingDays,
+    entryMode: doc.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code',
     instituteName: doc.instituteName || '',
     examName: doc.examName || '',
     className: doc.className || '',
@@ -316,7 +329,7 @@ function mapMarkEntry(doc: MarkEntryDoc): IMarkEntry {
     projectId: safeIdString(doc.projectId),
     studentId: safeIdString(doc.studentId),
     subjectId: safeIdString(doc.subjectId),
-    kataCode: doc.kataCode,
+    kataCode: doc.kataCode || '',
     obtainedMarks: doc.obtainedMarks,
     createdAt: safeIsoDate(doc.createdAt),
     updatedAt: safeIsoDate(doc.updatedAt)
@@ -536,6 +549,7 @@ class MongoDatabase implements IDatabaseAdapter {
       userId,
       name: name.trim(),
       totalWorkingDays: workingDays,
+      entryMode: meta?.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code',
       instituteName: (meta?.instituteName || '').trim(),
       examName: (meta?.examName || '').trim(),
       className: (meta?.className || '').trim(),
@@ -565,6 +579,9 @@ class MongoDatabase implements IDatabaseAdapter {
       totalWorkingDays: workingDays
     };
     if (meta) {
+      if (meta.entryMode === 'kata-code' || meta.entryMode === 'direct-marks') {
+        updateFields.entryMode = meta.entryMode;
+      }
       if (meta.instituteName !== undefined) updateFields.instituteName = meta.instituteName.trim();
       if (meta.examName !== undefined) updateFields.examName = meta.examName.trim();
       if (meta.className !== undefined) updateFields.className = meta.className.trim();
@@ -574,6 +591,16 @@ class MongoDatabase implements IDatabaseAdapter {
     const updated = await ProjectModel.findOneAndUpdate(
       { _id: id, userId },
       updateFields,
+      { new: true, runValidators: true }
+    );
+    return updated ? mapProject(updated) : null;
+  }
+
+  async updateProjectEntryMode(id: string, userId: string, entryMode: ProjectEntryMode): Promise<IProject | null> {
+    if (!this.isValidId(id) || !this.isValidId(userId)) return null;
+    const updated = await ProjectModel.findOneAndUpdate(
+      { _id: id, userId },
+      { entryMode: entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code' },
       { new: true, runValidators: true }
     );
     return updated ? mapProject(updated) : null;
@@ -852,6 +879,76 @@ class MongoDatabase implements IDatabaseAdapter {
     return true;
   }
 
+  async syncStudentDirectMarks(
+    projectId: string,
+    userId: string,
+    studentId: string,
+    subjectMarks: { subjectId: string; obtainedMarks: number }[]
+  ): Promise<void> {
+    if (!this.isValidId(projectId) || !this.isValidId(userId) || !this.isValidId(studentId)) {
+      throw new Error('অবৈধ তথ্য প্রদান করা হয়েছে।');
+    }
+    const [student, subjects] = await Promise.all([
+      StudentModel.findOne({ _id: studentId, projectId, userId }),
+      SubjectModel.find({ projectId, userId })
+    ]);
+    if (!student) throw new Error('শিক্ষার্থী পাওয়া যায়নি।');
+
+    const subjectMap = new Map(subjects.map(s => [s._id.toString(), s]));
+    const incomingMap = new Map<string, number>();
+
+    for (const item of subjectMarks) {
+      if (!this.isValidId(item.subjectId) || !subjectMap.has(item.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      if (incomingMap.has(item.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক নম্বর দেওয়া যাবে না।');
+      }
+      const sub = subjectMap.get(item.subjectId)!;
+      const marksNum = Number(item.obtainedMarks);
+      if (!Number.isFinite(marksNum) || marksNum < 0) {
+        throw new Error(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।`);
+      }
+      if (marksNum > sub.totalMarks) {
+        throw new Error(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর পূর্ণমান (${sub.totalMarks})-এর বেশি হতে পারবে না।`);
+      }
+      incomingMap.set(item.subjectId, marksNum);
+    }
+
+    const existingEntries = await MarkEntryModel.find({ projectId, userId, studentId });
+    const existingBySub = new Map(existingEntries.map(e => [e.subjectId.toString(), e]));
+
+    // Delete marks for subjects omitted from the direct-marks payload
+    const toDeleteIds: Types.ObjectId[] = [];
+    for (const entry of existingEntries) {
+      if (!incomingMap.has(entry.subjectId.toString())) {
+        toDeleteIds.push(entry._id);
+      }
+    }
+    if (toDeleteIds.length > 0) {
+      await MarkEntryModel.deleteMany({ _id: { $in: toDeleteIds }, userId });
+    }
+
+    // Upsert incoming direct marks
+    for (const [subId, marksNum] of incomingMap.entries()) {
+      const existing = existingBySub.get(subId);
+      if (existing) {
+        existing.obtainedMarks = marksNum;
+        await existing.save();
+      } else {
+        const codeObj = student.subjectCodes.find(sc => safeIdString(sc?.subjectId) === subId);
+        await MarkEntryModel.create({
+          userId,
+          projectId,
+          studentId,
+          subjectId: subId,
+          kataCode: codeObj?.code?.trim() || '',
+          obtainedMarks: marksNum
+        });
+      }
+    }
+  }
+
   // --- KATA CODE IDENTIFICATION ---
   async identifyKataCode(projectId: string, userId: string, code: string): Promise<{
     student: IStudent;
@@ -982,6 +1079,7 @@ class MongoDatabase implements IDatabaseAdapter {
     return {
       projectName: project.name,
       totalWorkingDays: project.totalWorkingDays,
+      entryMode: (project.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code') as ProjectEntryMode,
       instituteName: project.instituteName || '',
       examName: project.examName || '',
       className: project.className || '',
@@ -1207,6 +1305,7 @@ class JsonDatabase implements IDatabaseAdapter {
       .filter(p => p.userId === userId)
       .map(p => ({
         ...p,
+        entryMode: (p.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code') as ProjectEntryMode,
         instituteName: p.instituteName || '',
         examName: p.examName || '',
         className: p.className || '',
@@ -1220,6 +1319,7 @@ class JsonDatabase implements IDatabaseAdapter {
     return project
       ? {
           ...project,
+          entryMode: (project.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code') as ProjectEntryMode,
           instituteName: project.instituteName || '',
           examName: project.examName || '',
           className: project.className || '',
@@ -1239,6 +1339,7 @@ class JsonDatabase implements IDatabaseAdapter {
       userId,
       name: name.trim(),
       totalWorkingDays: workingDays,
+      entryMode: meta?.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code',
       instituteName: (meta?.instituteName || '').trim(),
       examName: (meta?.examName || '').trim(),
       className: (meta?.className || '').trim(),
@@ -1270,6 +1371,9 @@ class JsonDatabase implements IDatabaseAdapter {
     this.data.projects[index].name = name.trim();
     this.data.projects[index].totalWorkingDays = workingDays;
     if (meta) {
+      if (meta.entryMode === 'kata-code' || meta.entryMode === 'direct-marks') {
+        this.data.projects[index].entryMode = meta.entryMode;
+      }
       if (meta.instituteName !== undefined) this.data.projects[index].instituteName = meta.instituteName.trim();
       if (meta.examName !== undefined) this.data.projects[index].examName = meta.examName.trim();
       if (meta.className !== undefined) this.data.projects[index].className = meta.className.trim();
@@ -1279,6 +1383,23 @@ class JsonDatabase implements IDatabaseAdapter {
     this.save();
     return {
       ...this.data.projects[index],
+      entryMode: this.data.projects[index].entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code',
+      instituteName: this.data.projects[index].instituteName || '',
+      examName: this.data.projects[index].examName || '',
+      className: this.data.projects[index].className || '',
+      sectionName: this.data.projects[index].sectionName || ''
+    };
+  }
+
+  async updateProjectEntryMode(id: string, userId: string, entryMode: ProjectEntryMode): Promise<IProject | null> {
+    const index = this.data.projects.findIndex(p => p._id === id && p.userId === userId);
+    if (index === -1) return null;
+    this.data.projects[index].entryMode = entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code';
+    this.data.projects[index].updatedAt = new Date().toISOString();
+    this.save();
+    return {
+      ...this.data.projects[index],
+      entryMode: this.data.projects[index].entryMode,
       instituteName: this.data.projects[index].instituteName || '',
       examName: this.data.projects[index].examName || '',
       className: this.data.projects[index].className || '',
@@ -1587,6 +1708,69 @@ class JsonDatabase implements IDatabaseAdapter {
     return true;
   }
 
+  async syncStudentDirectMarks(
+    projectId: string,
+    userId: string,
+    studentId: string,
+    subjectMarks: { subjectId: string; obtainedMarks: number }[]
+  ): Promise<void> {
+    const student = this.data.students.find(s => s._id === studentId && s.projectId === projectId && s.userId === userId);
+    if (!student) throw new Error('শিক্ষার্থী পাওয়া যায়নি।');
+
+    const subjects = this.data.subjects.filter(s => s.projectId === projectId && s.userId === userId);
+    const subjectMap = new Map(subjects.map(s => [s._id, s]));
+    const incomingMap = new Map<string, number>();
+
+    for (const item of subjectMarks) {
+      if (!subjectMap.has(item.subjectId)) {
+        throw new Error('অবৈধ বিষয় আইডি প্রদান করা হয়েছে।');
+      }
+      if (incomingMap.has(item.subjectId)) {
+        throw new Error('একই বিষয়ের জন্য একাধিক নম্বর দেওয়া যাবে না।');
+      }
+      const sub = subjectMap.get(item.subjectId)!;
+      const marksNum = Number(item.obtainedMarks);
+      if (!Number.isFinite(marksNum) || marksNum < 0) {
+        throw new Error(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।`);
+      }
+      if (marksNum > sub.totalMarks) {
+        throw new Error(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর পূর্ণমান (${sub.totalMarks})-এর বেশি হতে পারবে না।`);
+      }
+      incomingMap.set(item.subjectId, marksNum);
+    }
+
+    // Remove mark entries for subjects omitted from direct-marks list
+    this.data.markEntries = this.data.markEntries.filter(
+      m => !(m.projectId === projectId && m.userId === userId && m.studentId === studentId && !incomingMap.has(m.subjectId))
+    );
+
+    const now = new Date().toISOString();
+    for (const [subId, marksNum] of incomingMap.entries()) {
+      const existing = this.data.markEntries.find(
+        m => m.projectId === projectId && m.userId === userId && m.studentId === studentId && m.subjectId === subId
+      );
+      if (existing) {
+        existing.obtainedMarks = marksNum;
+        existing.updatedAt = now;
+      } else {
+        const codeObj = student.subjectCodes.find(sc => sc.subjectId === subId);
+        this.data.markEntries.push({
+          _id: generateId(),
+          userId,
+          projectId,
+          studentId,
+          subjectId: subId,
+          kataCode: codeObj?.code?.trim() || '',
+          obtainedMarks: marksNum,
+          createdAt: now,
+          updatedAt: now
+        });
+      }
+    }
+
+    this.save();
+  }
+
   // --- KATA CODE IDENTIFICATION ---
   async identifyKataCode(projectId: string, userId: string, code: string): Promise<{
     student: IStudent;
@@ -1722,6 +1906,7 @@ class JsonDatabase implements IDatabaseAdapter {
     return {
       projectName: project.name,
       totalWorkingDays: project.totalWorkingDays,
+      entryMode: (project.entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code') as ProjectEntryMode,
       instituteName: project.instituteName || '',
       examName: project.examName || '',
       className: project.className || '',

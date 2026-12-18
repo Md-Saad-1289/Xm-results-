@@ -1,25 +1,29 @@
 import React, { useState } from 'react';
-import { Student, Subject } from '../../types';
+import { MarkEntry, ProjectEntryMode, Student, Subject } from '../../types';
 import { Plus, Edit2, Trash2, Search, Users, AlertCircle, X, Wand2 } from 'lucide-react';
 import { ConfirmationModal } from '../ConfirmationModal';
 
 interface StudentsTabProps {
   students: Student[];
   subjects: Subject[];
+  markEntries: MarkEntry[];
+  entryMode: ProjectEntryMode;
   totalWorkingDays: number;
   loading: boolean;
   onAddStudent: (
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ) => Promise<void>;
   onUpdateStudent: (
     id: string,
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ) => Promise<void>;
   onDeleteStudent: (id: string) => Promise<void>;
 }
@@ -27,12 +31,15 @@ interface StudentsTabProps {
 export const StudentsTab: React.FC<StudentsTabProps> = ({
   students,
   subjects,
+  markEntries,
+  entryMode,
   totalWorkingDays,
   loading,
   onAddStudent,
   onUpdateStudent,
   onDeleteStudent
 }) => {
+  const isDirectMarksMode = entryMode === 'direct-marks';
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<Student | null>(null);
@@ -42,6 +49,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
   const [studentCode, setStudentCode] = useState('');
   const [totalAttendance, setTotalAttendance] = useState<number | ''>('');
   const [codes, setCodes] = useState<Record<string, string>>({});
+  const [directMarks, setDirectMarks] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -58,10 +66,13 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
     setStudentCode('');
     setTotalAttendance('');
     const initialCodes: Record<string, string> = {};
+    const initialMarks: Record<string, string> = {};
     subjects.forEach(s => {
       initialCodes[s._id] = '';
+      initialMarks[s._id] = '';
     });
     setCodes(initialCodes);
+    setDirectMarks(initialMarks);
     setFormError('');
     setIsModalOpen(true);
   };
@@ -73,17 +84,25 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
     setStudentCode(stu.studentCode || '');
     setTotalAttendance(stu.totalAttendance ?? 0);
     const stuCodes: Record<string, string> = {};
+    const stuMarks: Record<string, string> = {};
     subjects.forEach(s => {
       const match = stu.subjectCodes.find(sc => sc.subjectId === s._id);
       stuCodes[s._id] = match ? match.code : '';
+      const markMatch = markEntries.find(m => m.studentId === stu._id && m.subjectId === s._id);
+      stuMarks[s._id] = markMatch !== undefined ? String(markMatch.obtainedMarks) : '';
     });
     setCodes(stuCodes);
+    setDirectMarks(stuMarks);
     setFormError('');
     setIsModalOpen(true);
   };
 
   const handleCodeChange = (subjectId: string, val: string) => {
     setCodes(prev => ({ ...prev, [subjectId]: val }));
+  };
+
+  const handleDirectMarkChange = (subjectId: string, val: string) => {
+    setDirectMarks(prev => ({ ...prev, [subjectId]: val }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -108,6 +127,47 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
 
     if (subjects.length === 0) {
       setFormError('শিক্ষার্থী যোগ করার আগে অন্তত একটি বিষয় যোগ করুন।');
+      return;
+    }
+
+    if (isDirectMarksMode) {
+      const subjectMarksList: { subjectId: string; obtainedMarks: number }[] = [];
+      for (const sub of subjects) {
+        const raw = (directMarks[sub._id] ?? '').trim();
+        if (!raw) continue;
+        const marksNum = Number(raw);
+        if (!Number.isFinite(marksNum) || marksNum < 0) {
+          setFormError(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর শূন্য বা তার বেশি হতে হবে।`);
+          return;
+        }
+        if (marksNum > sub.totalMarks) {
+          setFormError(`"${sub.name}" বিষয়ের প্রাপ্ত নম্বর পূর্ণমান (${sub.totalMarks})-এর বেশি হতে পারবে না।`);
+          return;
+        }
+        subjectMarksList.push({ subjectId: sub._id, obtainedMarks: marksNum });
+      }
+
+      try {
+        setIsSubmitting(true);
+        const meta = { rollNo: rollNo.trim(), studentCode: studentCode.trim() };
+        if (editingStudent) {
+          await onUpdateStudent(
+            editingStudent._id,
+            name.trim(),
+            editingStudent.subjectCodes || [],
+            attendanceNum,
+            meta,
+            subjectMarksList
+          );
+        } else {
+          await onAddStudent(name.trim(), [], attendanceNum, meta, subjectMarksList);
+        }
+        setIsModalOpen(false);
+      } catch (err: any) {
+        setFormError(err.message || 'শিক্ষার্থী সংরক্ষণ করতে ব্যর্থ হয়েছে।');
+      } finally {
+        setIsSubmitting(false);
+      }
       return;
     }
 
@@ -207,7 +267,12 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
   );
 
   const getMissingSubjectsCount = (stu: Student) =>
-    subjects.filter(sub => !stu.subjectCodes.some(sc => sc.subjectId === sub._id && sc.code.trim())).length;
+    isDirectMarksMode
+      ? subjects.filter(sub => !markEntries.some(m => m.studentId === stu._id && m.subjectId === sub._id)).length
+      : subjects.filter(sub => !stu.subjectCodes.some(sc => sc.subjectId === sub._id && sc.code.trim())).length;
+
+  const getStudentMarkForSubject = (stuId: string, subId: string) =>
+    markEntries.find(m => m.studentId === stuId && m.subjectId === subId);
 
   const getSubjectName = (subId: string) => {
     const sub = subjects.find(s => s._id === subId);
@@ -220,7 +285,11 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-bold text-slate-900">শিক্ষার্থীবৃন্দ</h2>
-          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">শিক্ষার্থীর তালিকা ও বিষয়ভিত্তিক অনন্য খাতার কোড</p>
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            {isDirectMarksMode
+              ? 'শিক্ষার্থীর তালিকা ও সরাসরি বিষয়ভিত্তিক প্রাপ্ত নম্বর'
+              : 'শিক্ষার্থীর তালিকা ও বিষয়ভিত্তিক অনন্য খাতার কোড'}
+          </p>
         </div>
         <button
           onClick={openAddModal}
@@ -239,7 +308,9 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
           <div>
             <p className="font-semibold">কোনো বিষয় যোগ করা নেই</p>
             <p className="text-xs text-amber-700 mt-0.5">
-              শিক্ষার্থী যোগ করার আগে &quot;বিষয়সমূহ&quot; ট্যাব থেকে পরীক্ষার বিষয়সমূহ যোগ করুন। প্রতিটি বিষয়ের জন্য আলাদা খাতার কোড স্বয়ংক্রিয়ভাবে তৈরি হবে।
+              {isDirectMarksMode
+                ? 'শিক্ষার্থী যোগ করার আগে "বিষয়সমূহ" ট্যাব থেকে পরীক্ষার বিষয়সমূহ যোগ করুন।'
+                : 'শিক্ষার্থী যোগ করার আগে "বিষয়সমূহ" ট্যাব থেকে পরীক্ষার বিষয়সমূহ যোগ করুন। প্রতিটি বিষয়ের জন্য আলাদা খাতার কোড স্বয়ংক্রিয়ভাবে তৈরি হবে।'}
             </p>
           </div>
         </div>
@@ -309,7 +380,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                       <h4 className="font-bold text-slate-900 text-base truncate">{stu.name}</h4>
                       {missingCount > 0 && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
-                          {missingCount}টি বিষয়ের কোড বাকি
+                          {missingCount}টি বিষয়ের {isDirectMarksMode ? 'নম্বর' : 'কোড'} বাকি
                         </span>
                       )}
                     </div>
@@ -345,14 +416,29 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                 </div>
 
                 <div className="pt-2 border-t border-slate-100">
-                  <span className="text-[11px] font-medium text-slate-400 block mb-1.5 uppercase tracking-wider">খাতার কোডসমূহ:</span>
+                  <span className="text-[11px] font-medium text-slate-400 block mb-1.5 uppercase tracking-wider">
+                    {isDirectMarksMode ? 'প্রাপ্ত নম্বরসমূহ:' : 'খাতার কোডসমূহ:'}
+                  </span>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {stu.subjectCodes.map((sc, idx) => (
-                      <span key={sc.subjectId || idx} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2 py-1 rounded-md text-xs">
-                        <span className="text-slate-500">{getSubjectName(sc.subjectId)}:</span>
-                        <span className="font-mono-numbers font-bold text-slate-900">{sc.code}</span>
-                      </span>
-                    ))}
+                    {isDirectMarksMode
+                      ? subjects.map(sub => {
+                          const mark = getStudentMarkForSubject(stu._id, sub._id);
+                          const isFail = mark && mark.obtainedMarks < sub.passMarks;
+                          return (
+                            <span key={sub._id} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2 py-1 rounded-md text-xs">
+                              <span className="text-slate-500">{sub.name}:</span>
+                              <span className={`font-mono-numbers font-bold ${isFail ? 'text-rose-600' : 'text-slate-900'}`}>
+                                {mark ? mark.obtainedMarks : '—'}
+                              </span>
+                            </span>
+                          );
+                        })
+                      : stu.subjectCodes.map((sc, idx) => (
+                          <span key={sc.subjectId || idx} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2 py-1 rounded-md text-xs">
+                            <span className="text-slate-500">{getSubjectName(sc.subjectId)}:</span>
+                            <span className="font-mono-numbers font-bold text-slate-900">{sc.code}</span>
+                          </span>
+                        ))}
                   </div>
                 </div>
               </div>
@@ -368,7 +454,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                   <tr>
                     <th className="py-3 px-5">শিক্ষার্থীর নাম</th>
                     <th className="py-3 px-4 text-right whitespace-nowrap">মোট উপস্থিতি</th>
-                    <th className="py-3 px-5">বিষয় ও খাতার কোড</th>
+                    <th className="py-3 px-5">{isDirectMarksMode ? 'বিষয় ও প্রাপ্ত নম্বর' : 'বিষয় ও খাতার কোড'}</th>
                     <th className="py-3 px-5 text-right">অ্যাকশন</th>
                   </tr>
                 </thead>
@@ -382,7 +468,7 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                           <span>{stu.name}</span>
                           {missingCount > 0 && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
-                              {missingCount}টি বিষয়ের কোড বাকি
+                              {missingCount}টি বিষয়ের {isDirectMarksMode ? 'নম্বর' : 'কোড'} বাকি
                             </span>
                           )}
                         </div>
@@ -400,12 +486,25 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                       </td>
                       <td className="py-3.5 px-5">
                         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                          {stu.subjectCodes.map((sc, idx) => (
-                            <span key={sc.subjectId || idx} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2.5 py-1 rounded-md">
-                              <span className="text-slate-500">{getSubjectName(sc.subjectId)}:</span>
-                              <span className="font-mono-numbers font-semibold text-slate-900">{sc.code}</span>
-                            </span>
-                          ))}
+                          {isDirectMarksMode
+                            ? subjects.map(sub => {
+                                const mark = getStudentMarkForSubject(stu._id, sub._id);
+                                const isFail = mark && mark.obtainedMarks < sub.passMarks;
+                                return (
+                                  <span key={sub._id} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2.5 py-1 rounded-md">
+                                    <span className="text-slate-500">{sub.name}:</span>
+                                    <span className={`font-mono-numbers font-semibold ${isFail ? 'text-rose-600' : 'text-slate-900'}`}>
+                                      {mark ? mark.obtainedMarks : '—'}
+                                    </span>
+                                  </span>
+                                );
+                              })
+                            : stu.subjectCodes.map((sc, idx) => (
+                                <span key={sc.subjectId || idx} className="inline-flex items-center gap-1 bg-slate-100 text-slate-800 px-2.5 py-1 rounded-md">
+                                  <span className="text-slate-500">{getSubjectName(sc.subjectId)}:</span>
+                                  <span className="font-mono-numbers font-semibold text-slate-900">{sc.code}</span>
+                                </span>
+                              ))}
                         </div>
                       </td>
                       <td className="py-3.5 px-5 text-right">
@@ -525,47 +624,84 @@ export const StudentsTab: React.FC<StudentsTabProps> = ({
                 />
               </div>
 
-              {/* Dynamic Subject Codes */}
-              <div className="pt-2 border-t border-slate-200">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="block text-xs font-bold uppercase tracking-wider text-slate-700">
-                    বিষয়ভিত্তিক খাতার কোড (Kata Code) <span className="text-rose-500">*</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleAutoGenerateCodes}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
-                  >
-                    <Wand2 className="w-3 h-3" />
-                    <span>অটো কোড</span>
-                  </button>
-                </div>
-                <p className="text-xs text-slate-500 mb-3">
-                  প্রতিটি বিষয়ের জন্য একটি অনন্য কোড দিন। একই প্রজেক্টে এই কোড অন্য কেউ ব্যবহার করতে পারবে না।
-                </p>
+              {/* Dynamic Subject Codes OR Direct Marks */}
+              {isDirectMarksMode ? (
+                <div className="pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      বিষয়ভিত্তিক প্রাপ্ত নম্বর (Direct Marks)
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mb-3">
+                    প্রতিটি বিষয়ের প্রাপ্ত নম্বর সরাসরি দিন (আলাদা খাতার কোডের প্রয়োজন নেই)। ফাঁকা রাখলে অপেক্ষমাণ থাকবে।
+                  </p>
 
-                <div className="space-y-2.5 max-h-56 sm:max-h-60 overflow-y-auto pr-1">
-                  {subjects.map((sub) => (
-                    <div key={sub._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
-                      <div className="min-w-0 flex-1">
-                        <span className="text-sm font-semibold text-slate-800 block truncate">{sub.name}</span>
-                        <span className="text-[11px] text-slate-500 font-mono-numbers">পূর্ণমান: {sub.totalMarks} · পাস: {sub.passMarks}</span>
+                  <div className="space-y-2.5 max-h-56 sm:max-h-60 overflow-y-auto pr-1">
+                    {subjects.map((sub) => (
+                      <div key={sub._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-sm font-semibold text-slate-800 block truncate">{sub.name}</span>
+                          <span className="text-[11px] text-slate-500 font-mono-numbers">পূর্ণমান: {sub.totalMarks} · পাস: {sub.passMarks}</span>
+                        </div>
+                        <div className="w-full sm:w-40 shrink-0">
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            min="0"
+                            max={sub.totalMarks}
+                            step="any"
+                            value={directMarks[sub._id] ?? ''}
+                            onChange={(e) => handleDirectMarkChange(sub._id, e.target.value)}
+                            placeholder={`০ – ${sub.totalMarks}`}
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers font-semibold min-h-[40px]"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full sm:w-40 shrink-0">
-                        <input
-                          type="text"
-                          value={codes[sub._id] || ''}
-                          onChange={(e) => handleCodeChange(sub._id, e.target.value)}
-                          placeholder="কোড: B101"
-                          autoCapitalize="characters"
-                          autoCorrect="off"
-                          className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers uppercase font-semibold min-h-[40px]"
-                        />
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="pt-2 border-t border-slate-200">
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      বিষয়ভিত্তিক খাতার কোড (Kata Code) <span className="text-rose-500">*</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateCodes}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors cursor-pointer"
+                    >
+                      <Wand2 className="w-3 h-3" />
+                      <span>অটো কোড</span>
+                    </button>
+                  </div>
+                  <p className="text-xs text-slate-500 mb-3">
+                    প্রতিটি বিষয়ের জন্য একটি অনন্য কোড দিন। একই প্রজেক্টে এই কোড অন্য কেউ ব্যবহার করতে পারবে না।
+                  </p>
+
+                  <div className="space-y-2.5 max-h-56 sm:max-h-60 overflow-y-auto pr-1">
+                    {subjects.map((sub) => (
+                      <div key={sub._id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                        <div className="min-w-0 flex-1">
+                          <span className="text-sm font-semibold text-slate-800 block truncate">{sub.name}</span>
+                          <span className="text-[11px] text-slate-500 font-mono-numbers">পূর্ণমান: {sub.totalMarks} · পাস: {sub.passMarks}</span>
+                        </div>
+                        <div className="w-full sm:w-40 shrink-0">
+                          <input
+                            type="text"
+                            value={codes[sub._id] || ''}
+                            onChange={(e) => handleCodeChange(sub._id, e.target.value)}
+                            placeholder="কোড: B101"
+                            autoCapitalize="characters"
+                            autoCorrect="off"
+                            className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent font-mono-numbers uppercase font-semibold min-h-[40px]"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
                 <button

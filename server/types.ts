@@ -58,11 +58,14 @@ export interface AdminUserProjectDetail {
   createdAt: string;
 }
 
+export type ProjectEntryMode = 'kata-code' | 'direct-marks';
+
 export interface IProject {
   _id: string;
   userId: string;
   name: string;
   totalWorkingDays: number;
+  entryMode?: ProjectEntryMode;
   instituteName?: string;
   examName?: string;
   className?: string;

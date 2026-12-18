@@ -47,7 +47,7 @@ router.get('/:id/overview', async (req: AuthenticatedRequest, res: Response) => 
 router.post('/', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!._id;
-    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body ?? {};
+    const { name, totalWorkingDays, entryMode, instituteName, examName, className, sectionName } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'প্রজেক্টের নাম অবশ্যই পূরণ করতে হবে।' });
@@ -59,6 +59,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const newProject = await db.createProject(userId, name, workingDays, {
+      entryMode: entryMode === 'direct-marks' ? 'direct-marks' : 'kata-code',
       instituteName: typeof instituteName === 'string' ? instituteName : '',
       examName: typeof examName === 'string' ? examName : '',
       className: typeof className === 'string' ? className : '',
@@ -74,7 +75,7 @@ router.post('/', async (req: AuthenticatedRequest, res: Response) => {
 router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!._id;
-    const { name, totalWorkingDays, instituteName, examName, className, sectionName } = req.body ?? {};
+    const { name, totalWorkingDays, entryMode, instituteName, examName, className, sectionName } = req.body ?? {};
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return res.status(400).json({ error: 'প্রজেক্টের নাম অবশ্যই পূরণ করতে হবে।' });
@@ -86,6 +87,7 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
     }
 
     const updated = await db.updateProject(req.params.id, userId, name, workingDays, {
+      entryMode: entryMode === 'direct-marks' || entryMode === 'kata-code' ? entryMode : undefined,
       instituteName: typeof instituteName === 'string' ? instituteName : undefined,
       examName: typeof examName === 'string' ? examName : undefined,
       className: typeof className === 'string' ? className : undefined,
@@ -97,6 +99,25 @@ router.put('/:id', async (req: AuthenticatedRequest, res: Response) => {
     res.json(updated);
   } catch (error: any) {
     res.status(400).json({ error: error.message || 'প্রজেক্ট আপডেট করতে ব্যর্থ হয়েছে।' });
+  }
+});
+
+// PATCH update project entryMode
+router.patch('/:id/entry-mode', async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!._id;
+    const { entryMode } = req.body ?? {};
+    if (entryMode !== 'kata-code' && entryMode !== 'direct-marks') {
+      return res.status(400).json({ error: 'অবৈধ এন্ট্রি মোড নির্বাচন করা হয়েছে।' });
+    }
+
+    const updated = await db.updateProjectEntryMode(req.params.id, userId, entryMode);
+    if (!updated) {
+      return res.status(404).json({ error: 'প্রজেক্টটি পাওয়া যায়নি।' });
+    }
+    res.json(updated);
+  } catch (error: any) {
+    res.status(400).json({ error: error.message || 'মোড পরিবর্তন করতে ব্যর্থ হয়েছে।' });
   }
 });
 

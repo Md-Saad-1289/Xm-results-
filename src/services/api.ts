@@ -6,6 +6,7 @@ import {
   AdminUserProjectDetail,
   UserRole,
   UserStatus,
+  ProjectEntryMode,
   Project,
   Subject,
   Student,
@@ -162,11 +163,17 @@ export const api = {
     id: string,
     name: string,
     totalWorkingDays: number,
-    meta?: { instituteName?: string; examName?: string; className?: string; sectionName?: string }
+    meta?: { entryMode?: ProjectEntryMode; instituteName?: string; examName?: string; className?: string; sectionName?: string }
   ): Promise<Project> {
     return request<Project>(`/api/projects/${id}`, {
       method: 'PUT',
       body: JSON.stringify({ name, totalWorkingDays, ...meta })
+    });
+  },
+  async updateProjectEntryMode(id: string, entryMode: ProjectEntryMode): Promise<Project> {
+    return request<Project>(`/api/projects/${id}/entry-mode`, {
+      method: 'PATCH',
+      body: JSON.stringify({ entryMode })
     });
   },
   async deleteProject(id: string): Promise<{ message: string }> {
@@ -207,11 +214,12 @@ export const api = {
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ): Promise<Student> {
     return request<Student>(`/api/projects/${projectId}/students`, {
       method: 'POST',
-      body: JSON.stringify({ name, subjectCodes, totalAttendance, ...meta })
+      body: JSON.stringify({ name, subjectCodes, subjectMarks, totalAttendance, ...meta })
     });
   },
   async updateStudent(
@@ -220,11 +228,12 @@ export const api = {
     name: string,
     subjectCodes: { subjectId: string; code: string }[],
     totalAttendance: number,
-    meta?: { rollNo?: string; studentCode?: string }
+    meta?: { rollNo?: string; studentCode?: string },
+    subjectMarks?: { subjectId: string; obtainedMarks: number }[]
   ): Promise<Student> {
     return request<Student>(`/api/projects/${projectId}/students/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ name, subjectCodes, totalAttendance, ...meta })
+      body: JSON.stringify({ name, subjectCodes, subjectMarks, totalAttendance, ...meta })
     });
   },
   async deleteStudent(projectId: string, id: string): Promise<{ message: string }> {

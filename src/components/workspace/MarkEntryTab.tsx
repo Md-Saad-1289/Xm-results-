@@ -303,7 +303,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                   <div className="flex items-center gap-2">
                     <h4 className="font-bold text-slate-900 text-sm truncate">{entry.studentName}</h4>
                     <span className="inline-block px-1.5 py-0.2 bg-slate-100 text-slate-700 font-mono-numbers text-[11px] font-bold rounded">
-                      {entry.kataCode}
+                      {entry.kataCode || 'সরাসরি'}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 mt-1 text-xs text-slate-600">
@@ -365,7 +365,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                       </td>
                       <td className="py-3.5 px-5">
                         <span className="inline-block px-2.5 py-0.5 bg-slate-100 text-slate-800 font-mono-numbers text-xs font-semibold rounded">
-                          {entry.kataCode}
+                          {entry.kataCode || 'সরাসরি'}
                         </span>
                       </td>
                       <td className="py-3.5 px-5 text-right font-mono-numbers font-semibold text-slate-900">
@@ -568,7 +568,7 @@ export const MarkEntryTab: React.FC<MarkEntryTabProps> = ({
                 </label>
                 <input
                   type="text"
-                  value={editingEntry.kataCode}
+                  value={editingEntry.kataCode || 'সরাসরি'}
                   disabled
                   className="w-full px-3.5 py-2.5 text-sm bg-slate-100 border border-slate-200 rounded-lg font-mono-numbers text-slate-600 cursor-not-allowed min-h-[44px]"
                 />
