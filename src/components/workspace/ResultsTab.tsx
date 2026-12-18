@@ -16,7 +16,45 @@ interface ResultsTabProps {
   onRefresh: () => Promise<void>;
 }
 
-type SortOption = 'merit' | 'gpa-desc' | 'gpa-asc' | 'marks-desc' | 'marks-asc' | 'name-asc' | 'name-desc';
+type SortOption =
+  | 'merit'
+  | 'roll-asc'
+  | 'gpa-desc'
+  | 'gpa-asc'
+  | 'marks-desc'
+  | 'marks-asc'
+  | 'name-asc'
+  | 'name-desc';
+
+const BENGALI_DIGITS = '০১২৩৪৫৬৭৮৯';
+
+function normalizeRollValue(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/[০-৯]/g, (d) => String(BENGALI_DIGITS.indexOf(d)));
+}
+
+function compareByPreviousRoll(a: StudentResult, b: StudentResult): number {
+  const ra = normalizeRollValue(a.rollNo);
+  const rb = normalizeRollValue(b.rollNo);
+
+  if (!ra && !rb) {
+    return a.studentName.localeCompare(b.studentName, 'bn');
+  }
+  if (!ra) return 1;
+  if (!rb) return -1;
+
+  const numA = /^\d+(\.\d+)?$/.test(ra) ? Number(ra) : NaN;
+  const numB = /^\d+(\.\d+)?$/.test(rb) ? Number(rb) : NaN;
+
+  if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+    return numA - numB;
+  }
+
+  const cmp = ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
+  if (cmp !== 0) return cmp;
+  return a.studentName.localeCompare(b.studentName, 'bn');
+}
 
 export const ResultsTab: React.FC<ResultsTabProps> = ({
   project,
@@ -96,6 +134,9 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
           if (a.meritPosition === null) return 1;
           if (b.meritPosition === null) return -1;
           return a.meritPosition - b.meritPosition;
+        }
+        case 'roll-asc': {
+          return compareByPreviousRoll(a, b);
         }
         case 'gpa-desc': {
           if (a.gpa === null && b.gpa === null) return 0;
@@ -203,6 +244,7 @@ export const ResultsTab: React.FC<ResultsTabProps> = ({
               className="px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer min-h-[40px]"
             >
               <option value="merit">মেধা স্থান (ডিফল্ট)</option>
+              <option value="roll-asc">পূর্ববর্তী রোল অনুসারে</option>
               <option value="gpa-desc">GPA: বেশি থেকে কম</option>
               <option value="gpa-asc">GPA: কম থেকে বেশি</option>
               <option value="marks-desc">নম্বর: বেশি থেকে কম</option>

@@ -13,12 +13,43 @@ interface CompleteResultModalProps {
 
 type SortOption =
   | 'merit'
+  | 'roll-asc'
   | 'gpa-desc'
   | 'gpa-asc'
   | 'marks-desc'
   | 'marks-asc'
   | 'name-asc'
   | 'name-desc';
+
+const BENGALI_DIGITS = '০১২৩৪৫৬৭৮৯';
+
+function normalizeRollValue(raw?: string): string {
+  return (raw || '')
+    .trim()
+    .replace(/[০-৯]/g, d => String(BENGALI_DIGITS.indexOf(d)));
+}
+
+function compareByPreviousRoll(a: StudentResult, b: StudentResult): number {
+  const ra = normalizeRollValue(a.rollNo);
+  const rb = normalizeRollValue(b.rollNo);
+
+  if (!ra && !rb) {
+    return a.studentName.localeCompare(b.studentName, 'bn');
+  }
+  if (!ra) return 1;
+  if (!rb) return -1;
+
+  const numA = /^\d+(\.\d+)?$/.test(ra) ? Number(ra) : NaN;
+  const numB = /^\d+(\.\d+)?$/.test(rb) ? Number(rb) : NaN;
+
+  if (!Number.isNaN(numA) && !Number.isNaN(numB) && numA !== numB) {
+    return numA - numB;
+  }
+
+  const cmp = ra.localeCompare(rb, undefined, { numeric: true, sensitivity: 'base' });
+  if (cmp !== 0) return cmp;
+  return a.studentName.localeCompare(b.studentName, 'bn');
+}
 
 type FilterOption = 'all' | 'pass' | 'fail' | 'pending';
 type FinalStatus = 'Pass' | 'Fail' | 'Pending';
@@ -451,6 +482,8 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
           if (b.meritPosition == null) return -1;
           return a.meritPosition - b.meritPosition;
         }
+        case 'roll-asc':
+          return compareByPreviousRoll(a, b);
         case 'gpa-desc': {
           if (a.gpa == null && b.gpa == null) return 0;
           if (a.gpa == null) return 1;
@@ -745,6 +778,7 @@ export const CompleteResultModal: React.FC<CompleteResultModalProps> = ({
                 className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
               >
                 <option value="merit">মেধা স্থান (ডিফল্ট)</option>
+                <option value="roll-asc">পূর্ববর্তী রোল অনুসারে</option>
                 <option value="gpa-desc">GPA: বেশি থেকে কম</option>
                 <option value="gpa-asc">GPA: কম থেকে বেশি</option>
                 <option value="marks-desc">নম্বর: বেশি থেকে কম</option>
