@@ -20,6 +20,7 @@ import {
   CheckCircle2,
   KeyRound,
   Trash2,
+  LogIn,
   LogOut,
   X,
   AlertCircle,
@@ -30,6 +31,7 @@ import {
 interface AdminDashboardProps {
   currentUser: AuthUser;
   onOpenProjects: () => void;
+  onImpersonateUser: (userId: string) => Promise<void>;
   onLogout: () => void;
 }
 
@@ -38,6 +40,7 @@ type UserFilter = 'all' | 'active' | 'blocked' | 'admin';
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   currentUser,
   onOpenProjects,
+  onImpersonateUser,
   onLogout
 }) => {
   const [stats, setStats] = useState<AdminStats>({
@@ -193,6 +196,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       setResetError(err?.message || 'পাসওয়ার্ড রিসেট করতে সমস্যা হয়েছে।');
     } finally {
       setResetSubmitting(false);
+    }
+  };
+
+  const handleImpersonate = async (target: AdminUserSummary) => {
+    if (target._id === currentUser._id || busyUserId) return;
+    try {
+      setBusyUserId(target._id);
+      setBannerError(null);
+      await onImpersonateUser(target._id);
+    } catch (err: any) {
+      setBannerError(err?.message || 'অ্যাকাউন্টে প্রবেশ করতে সমস্যা হয়েছে।');
+    } finally {
+      setBusyUserId(null);
     }
   };
 
@@ -463,6 +479,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <>
                             <button
                               type="button"
+                              disabled={isBusy || u.status === 'blocked'}
+                              onClick={() => handleImpersonate(u)}
+                              className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              title={u.status === 'blocked' ? 'ব্লকড অ্যাকাউন্টে প্রবেশ করা যাবে না' : 'লগইন ছাড়াই এই অ্যাকাউন্টে প্রবেশ করুন'}
+                            >
+                              <LogIn className="w-3.5 h-3.5" />
+                              <span>প্রবেশ</span>
+                            </button>
+                            <button
+                              type="button"
                               disabled={isBusy}
                               onClick={() => handleToggleRole(u)}
                               className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-medium text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg cursor-pointer disabled:opacity-50"
@@ -581,6 +607,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   <>
                                     <button
                                       type="button"
+                                      disabled={isBusy || u.status === 'blocked'}
+                                      onClick={() => handleImpersonate(u)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                      title={u.status === 'blocked' ? 'ব্লকড অ্যাকাউন্টে প্রবেশ করা যাবে না' : 'লগইন ছাড়াই এই অ্যাকাউন্টে প্রবেশ করুন'}
+                                    >
+                                      <LogIn className="w-3.5 h-3.5" />
+                                      <span>প্রবেশ</span>
+                                    </button>
+                                    <button
+                                      type="button"
                                       disabled={isBusy}
                                       onClick={() => handleToggleRole(u)}
                                       className="px-2.5 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md cursor-pointer disabled:opacity-50"
@@ -676,6 +712,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 ))
               )}
             </div>
+
+            {detailUser._id !== currentUser._id && (
+              <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={detailUser.status === 'blocked' || busyUserId === detailUser._id}
+                  onClick={() => {
+                    const target = detailUser;
+                    setDetailUser(null);
+                    handleImpersonate(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
+                  title={detailUser.status === 'blocked' ? 'ব্লকড অ্যাকাউন্টে প্রবেশ করা যাবে না' : undefined}
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>এই অ্যাকাউন্টে প্রবেশ করুন</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

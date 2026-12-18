@@ -1,6 +1,7 @@
 import {
   AuthResponse,
   AuthUser,
+  ImpersonationAdmin,
   AdminStats,
   AdminUserSummary,
   AdminUserProjectDetail,
@@ -90,8 +91,13 @@ export const api = {
       body: JSON.stringify({ name, mobileNo, password })
     });
   },
-  async getMe(suppressUnauthorized = false): Promise<{ user: AuthUser }> {
-    return request<{ user: AuthUser }>('/api/auth/me', undefined, suppressUnauthorized);
+  async getMe(suppressUnauthorized = false): Promise<{ user: AuthUser; impersonatedBy?: ImpersonationAdmin | null }> {
+    return request<{ user: AuthUser; impersonatedBy?: ImpersonationAdmin | null }>('/api/auth/me', undefined, suppressUnauthorized);
+  },
+  async stopImpersonation(): Promise<AuthResponse> {
+    return request<AuthResponse>('/api/auth/stop-impersonation', {
+      method: 'POST'
+    });
   },
   async logout(): Promise<{ message: string }> {
     return request<{ message: string }>('/api/auth/logout', {
@@ -135,6 +141,11 @@ export const api = {
     return request(`/api/admin/users/${userId}/reset-password`, {
       method: 'POST',
       body: JSON.stringify({ newPassword })
+    });
+  },
+  async impersonateAdminUser(userId: string): Promise<AuthResponse> {
+    return request<AuthResponse>(`/api/admin/users/${userId}/impersonate`, {
+      method: 'POST'
     });
   },
   async deleteAdminUser(userId: string): Promise<{ message: string }> {

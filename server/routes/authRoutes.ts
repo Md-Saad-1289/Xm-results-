@@ -217,7 +217,46 @@ router.post('/admin-setup', async (req: Request, res: Response) => {
 
 // GET /api/auth/me
 router.get('/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  res.json({ user: req.user });
+  res.json({
+    user: req.user,
+    impersonatedBy: req.impersonatedBy ?? null
+  });
+});
+
+// POST /api/auth/stop-impersonation
+router.post('/stop-impersonation', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    if (!req.impersonatedBy) {
+      return res.status(400).json({ error: 'সক্রিয় কোনো অ্যাডমিন সুইচ সেশন পাওয়া যায়নি।' });
+    }
+
+    const adminUser = await db.getUserById(req.impersonatedBy._id);
+    if (!adminUser || adminUser.role !== 'admin' || adminUser.status !== 'active') {
+      res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+      return res.status(403).json({ error: 'মূল অ্যাডমিন অ্যাকাউন্টটি আর সক্রিয় নেই। অনুগ্রহ করে আবার লগইন করুন।' });
+    }
+
+    if (req.authToken) {
+      revokeAuthToken(req.authToken.jti, req.authToken.exp);
+    }
+
+    const token = signAuthToken(adminUser._id, adminUser.tokenVersion ?? 0);
+    res.setHeader('Set-Cookie', buildSessionCookieHeader(token));
+
+    res.json({
+      token,
+      user: {
+        _id: adminUser._id,
+        name: adminUser.name,
+        mobileNo: adminUser.mobileNo,
+        role: adminUser.role,
+        status: adminUser.status
+      },
+      impersonatedBy: null
+    });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || 'অ্যাডমিন অ্যাকাউন্টে ফিরতে সমস্যা হয়েছে।' });
+  }
 });
 
 // POST /api/auth/logout

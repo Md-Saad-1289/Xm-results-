@@ -9,9 +9,16 @@ export interface AuthUser {
   status: UserStatus;
 }
 
+export interface ImpersonationAdmin {
+  _id: string;
+  name: string;
+  mobileNo: string;
+}
+
 export interface AuthResponse {
   token: string;
   user: AuthUser;
+  impersonatedBy?: ImpersonationAdmin | null;
 }
 
 export interface AdminStats {

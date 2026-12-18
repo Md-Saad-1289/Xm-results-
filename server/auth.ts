@@ -2,6 +2,8 @@ import crypto from 'crypto';
 
 const FALLBACK_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const IMPERSONATION_TTL_MS = 4 * 60 * 60 * 1000; // 4 hours
+export const IMPERSONATION_TTL_SECONDS = Math.floor(IMPERSONATION_TTL_MS / 1000);
 const revokedTokens = new Map<string, number>(); // jti -> exp timestamp
 
 function getSigningSecret(): string {
@@ -56,12 +58,18 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
+export interface ImpersonationClaim {
+  adminId: string;
+  adminTv: number;
+}
+
 interface TokenPayload {
   userId: string;
   tv: number;
   jti: string;
   iat: number;
   exp: number;
+  imp?: ImpersonationClaim;
 }
 
 function base64UrlEncode(input: string | Buffer): string {
@@ -72,14 +80,16 @@ function base64UrlDecode(input: string): string {
   return Buffer.from(input, 'base64url').toString('utf-8');
 }
 
-export function signAuthToken(userId: string, tokenVersion = 0): string {
+export function signAuthToken(userId: string, tokenVersion = 0, imp?: ImpersonationClaim): string {
   const now = Date.now();
+  const ttlMs = imp ? IMPERSONATION_TTL_MS : TOKEN_TTL_MS;
   const payload: TokenPayload = {
     userId,
     tv: tokenVersion,
     jti: crypto.randomBytes(16).toString('hex'),
     iat: now,
-    exp: now + TOKEN_TTL_MS
+    exp: now + ttlMs,
+    ...(imp ? { imp: { adminId: imp.adminId, adminTv: imp.adminTv } } : {})
   };
   const encodedPayload = base64UrlEncode(JSON.stringify(payload));
   const signature = crypto
@@ -89,7 +99,9 @@ export function signAuthToken(userId: string, tokenVersion = 0): string {
   return `${encodedPayload}.${signature}`;
 }
 
-export function verifyAuthToken(token: string): { userId: string; tokenVersion: number; jti: string; exp: number } | null {
+export function verifyAuthToken(
+  token: string
+): { userId: string; tokenVersion: number; jti: string; exp: number; imp?: ImpersonationClaim } | null {
   if (typeof token !== 'string' || !token.includes('.')) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -118,8 +130,22 @@ export function verifyAuthToken(token: string): { userId: string; tokenVersion: 
     if (revokedTokens.has(parsed.jti)) {
       return null;
     }
+    let imp: ImpersonationClaim | undefined;
+    if (parsed.imp !== undefined) {
+      if (
+        typeof parsed.imp !== 'object' ||
+        parsed.imp === null ||
+        typeof parsed.imp.adminId !== 'string' ||
+        !parsed.imp.adminId ||
+        typeof parsed.imp.adminTv !== 'number' ||
+        !Number.isFinite(parsed.imp.adminTv)
+      ) {
+        return null;
+      }
+      imp = { adminId: parsed.imp.adminId, adminTv: parsed.imp.adminTv };
+    }
     const tokenVersion = typeof parsed.tv === 'number' && Number.isFinite(parsed.tv) ? parsed.tv : 0;
-    return { userId: parsed.userId, tokenVersion, jti: parsed.jti, exp: parsed.exp };
+    return { userId: parsed.userId, tokenVersion, jti: parsed.jti, exp: parsed.exp, imp };
   } catch {
     return null;
   }
@@ -156,8 +182,8 @@ export function parseCookies(cookieHeader: unknown): Record<string, string> {
   return cookies;
 }
 
-export function buildSessionCookieHeader(token: string): string {
-  return `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${TOKEN_TTL_SECONDS}; SameSite=None; Secure; Partitioned`;
+export function buildSessionCookieHeader(token: string, maxAgeSeconds = TOKEN_TTL_SECONDS): string {
+  return `${AUTH_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; Max-Age=${maxAgeSeconds}; SameSite=None; Secure; Partitioned`;
 }
 
 export function buildClearSessionCookieHeader(): string {

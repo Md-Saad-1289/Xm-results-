@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { AuthResponse, AuthUser, Project, ProjectEntryMode } from './types';
+import { AuthResponse, AuthUser, ImpersonationAdmin, Project, ProjectEntryMode } from './types';
 import { api, setAuthToken, setUnauthorizedHandler } from './services/api';
 import { AuthScreen } from './components/AuthScreen';
 import { AdminDashboard } from './components/AdminDashboard';
 import { HomeDashboard } from './components/HomeDashboard';
 import { ProjectWorkspace } from './components/ProjectWorkspace';
 import { AppLogo } from './components/AppLogo';
+import { Shield, ArrowLeft } from 'lucide-react';
 import { buildRoutePath, parsePathname, usePathname, WorkspaceTab } from './utils/router';
 
 const BASE_TITLE = 'পরীক্ষা নম্বর ও ফলাফল ব্যবস্থাপনা পদ্ধতি';
@@ -21,6 +22,8 @@ const TAB_TITLES: Record<WorkspaceTab, string> = {
 export default function App() {
   const [pathname, navigate] = usePathname();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [impersonatedBy, setImpersonatedBy] = useState<ImpersonationAdmin | null>(null);
+  const [exitingImpersonation, setExitingImpersonation] = useState(false);
   const [authChecking, setAuthChecking] = useState(true);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(false);
@@ -38,6 +41,7 @@ export default function App() {
   const clearSessionState = useCallback(() => {
     setAuthToken(null);
     setCurrentUser(null);
+    setImpersonatedBy(null);
     setProjects([]);
     setProjectsLoaded(false);
     localStorage.removeItem('active_project_id');
@@ -54,13 +58,15 @@ export default function App() {
     let active = true;
     (async () => {
       try {
-        const { user } = await api.getMe(true);
+        const { user, impersonatedBy: imp } = await api.getMe(true);
         if (!active) return;
         setCurrentUser(user);
+        setImpersonatedBy(imp ?? null);
         setPendingRedirectPath(null);
       } catch {
         if (!active) return;
         setCurrentUser(null);
+        setImpersonatedBy(null);
       } finally {
         if (active) {
           setAuthChecking(false);
@@ -114,11 +120,11 @@ export default function App() {
     }
 
     if (!route || route.page === 'login' || route.page === 'register' || route.page === 'admin-setup') {
-      navigate(currentUser.role === 'admin' ? '/admin' : '/projects', true);
+      navigate(currentUser.role === 'admin' && !impersonatedBy ? '/admin' : '/projects', true);
       return;
     }
 
-    if (route.page === 'admin' && currentUser.role !== 'admin') {
+    if (route.page === 'admin' && (currentUser.role !== 'admin' || !!impersonatedBy)) {
       navigate('/projects', true);
       return;
     }
@@ -127,7 +133,7 @@ export default function App() {
     if (pathname !== canonical) {
       navigate(canonical, true);
     }
-  }, [authChecking, currentUser, route, pathname, navigate]);
+  }, [authChecking, currentUser, impersonatedBy, route, pathname, navigate]);
 
   // Redirect to /projects if URL points to a non-existent or unowned project once loaded
   useEffect(() => {
@@ -172,23 +178,55 @@ export default function App() {
     document.title = `সকল প্রজেক্ট | ${BASE_TITLE}`;
   }, [currentUser, route, projects]);
 
-  const handleAuthSuccess = ({ token, user }: AuthResponse) => {
+  const handleAuthSuccess = ({ token, user, impersonatedBy: imp }: AuthResponse) => {
     setAuthToken(token);
     setProjects([]);
     setProjectsLoaded(false);
     localStorage.removeItem('active_project_id');
     setCurrentUser(user);
+    setImpersonatedBy(imp ?? null);
 
     let targetPath = pendingRedirectPath;
     if (
       !targetPath ||
-      (targetPath === '/admin' && user.role !== 'admin') ||
-      (targetPath === '/projects' && user.role === 'admin')
+      (targetPath === '/admin' && (user.role !== 'admin' || !!imp)) ||
+      (targetPath === '/projects' && user.role === 'admin' && !imp)
     ) {
-      targetPath = user.role === 'admin' ? '/admin' : '/projects';
+      targetPath = user.role === 'admin' && !imp ? '/admin' : '/projects';
     }
     setPendingRedirectPath(null);
     navigate(targetPath, true);
+  };
+
+  const handleImpersonateUser = async (userId: string) => {
+    const res = await api.impersonateAdminUser(userId);
+    setAuthToken(res.token);
+    setProjects([]);
+    setProjectsLoaded(false);
+    localStorage.removeItem('active_project_id');
+    setCurrentUser(res.user);
+    setImpersonatedBy(res.impersonatedBy ?? null);
+    setPendingRedirectPath(null);
+    navigate('/projects', true);
+  };
+
+  const handleStopImpersonation = async () => {
+    if (exitingImpersonation) return;
+    try {
+      setExitingImpersonation(true);
+      const res = await api.stopImpersonation();
+      setAuthToken(res.token);
+      setProjects([]);
+      setProjectsLoaded(false);
+      localStorage.removeItem('active_project_id');
+      setImpersonatedBy(null);
+      setCurrentUser(res.user);
+      navigate('/admin', true);
+    } catch {
+      clearSessionState();
+    } finally {
+      setExitingImpersonation(false);
+    }
   };
 
   const handleLogout = async () => {
@@ -301,15 +339,39 @@ export default function App() {
     );
   }
 
-  if (route?.page === 'admin' && currentUser.role === 'admin') {
+  if (route?.page === 'admin' && currentUser.role === 'admin' && !impersonatedBy) {
     return (
       <AdminDashboard
         currentUser={currentUser}
         onOpenProjects={() => navigate('/projects')}
+        onImpersonateUser={handleImpersonateUser}
         onLogout={handleLogout}
       />
     );
   }
+
+  const impersonationBanner = impersonatedBy ? (
+    <div className="bg-indigo-950 text-white px-3 sm:px-6 py-2 text-xs border-b border-indigo-800 print:hidden">
+      <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Shield className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="truncate">
+            অ্যাডমিন ভিউ: আপনি এখন <strong>{currentUser.name}</strong> (
+            <span className="font-mono-numbers">{currentUser.mobileNo}</span>) অ্যাকাউন্টে প্রবেশ করেছেন
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={exitingImpersonation}
+          onClick={handleStopImpersonation}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white text-indigo-950 hover:bg-indigo-50 font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-60 shrink-0"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>{exitingImpersonation ? 'ফিরছে...' : 'অ্যাডমিন প্যানেলে ফিরুন'}</span>
+        </button>
+      </div>
+    </div>
+  ) : null;
 
   const currentProject =
     route?.page === 'workspace' ? projects.find(p => p._id === route.projectId) : undefined;
@@ -317,40 +379,49 @@ export default function App() {
   if (route?.page === 'workspace') {
     if (!currentProject) {
       return (
-        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
-          <div className="text-sm text-slate-500 animate-pulse">প্রজেক্ট লোড হচ্ছে...</div>
+        <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+          {impersonationBanner}
+          <div className="flex-1 flex items-center justify-center p-6">
+            <div className="text-sm text-slate-500 animate-pulse">প্রজেক্ট লোড হচ্ছে...</div>
+          </div>
         </div>
       );
     }
 
     return (
-      <ProjectWorkspace
-        project={currentProject}
-        currentUser={currentUser}
-        activeTab={route.tab}
-        resultView={route.resultView}
-        studentId={route.studentId}
-        onNavigateTab={handleNavigateTab}
-        onNavigateResultView={handleNavigateResultView}
-        onBackToDashboard={handleBackToDashboard}
-        onUpdateProject={handleUpdateProject}
-        onChangeEntryMode={handleChangeEntryMode}
-        onLogout={handleLogout}
-      />
+      <div className="min-h-screen flex flex-col">
+        {impersonationBanner}
+        <ProjectWorkspace
+          project={currentProject}
+          currentUser={currentUser}
+          activeTab={route.tab}
+          resultView={route.resultView}
+          studentId={route.studentId}
+          onNavigateTab={handleNavigateTab}
+          onNavigateResultView={handleNavigateResultView}
+          onBackToDashboard={handleBackToDashboard}
+          onUpdateProject={handleUpdateProject}
+          onChangeEntryMode={handleChangeEntryMode}
+          onLogout={handleLogout}
+        />
+      </div>
     );
   }
 
   return (
-    <HomeDashboard
-      projects={projects}
-      loading={loading}
-      currentUser={currentUser}
-      onSelectProject={handleSelectProject}
-      onCreateProject={handleCreateProject}
-      onUpdateProject={handleUpdateProject}
-      onDeleteProject={handleDeleteProject}
-      onOpenAdminPanel={currentUser.role === 'admin' ? () => navigate('/admin') : undefined}
-      onLogout={handleLogout}
-    />
+    <div className="min-h-screen flex flex-col">
+      {impersonationBanner}
+      <HomeDashboard
+        projects={projects}
+        loading={loading}
+        currentUser={currentUser}
+        onSelectProject={handleSelectProject}
+        onCreateProject={handleCreateProject}
+        onUpdateProject={handleUpdateProject}
+        onDeleteProject={handleDeleteProject}
+        onOpenAdminPanel={currentUser.role === 'admin' && !impersonatedBy ? () => navigate('/admin') : undefined}
+        onLogout={handleLogout}
+      />
+    </div>
   );
 }

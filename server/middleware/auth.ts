@@ -10,6 +10,11 @@ import { AuthUser } from '../types';
 
 export interface AuthenticatedRequest extends Request {
   user?: AuthUser;
+  impersonatedBy?: {
+    _id: string;
+    name: string;
+    mobileNo: string;
+  };
   authToken?: {
     jti: string;
     exp: number;
@@ -117,6 +122,26 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       return res.status(401).json({ error: 'সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।' });
     }
 
+    if (verified.imp) {
+      const adminUser = await db.getUserById(verified.imp.adminId);
+      if (
+        !adminUser ||
+        adminUser.role !== 'admin' ||
+        adminUser.status !== 'active' ||
+        (adminUser.tokenVersion ?? 0) !== verified.imp.adminTv
+      ) {
+        if (authSource === 'cookie') {
+          res.setHeader('Set-Cookie', buildClearSessionCookieHeader());
+        }
+        return res.status(401).json({ error: 'মূল অ্যাডমিন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় লগইন করুন।' });
+      }
+      req.impersonatedBy = {
+        _id: adminUser._id,
+        name: adminUser.name,
+        mobileNo: adminUser.mobileNo
+      };
+    }
+
     req.user = {
       _id: user._id,
       name: user.name,
@@ -138,6 +163,9 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
 export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.user) {
     return res.status(401).json({ error: 'অনুগ্রহ করে আপনার একাউন্টে লগইন করুন।' });
+  }
+  if (req.impersonatedBy) {
+    return res.status(403).json({ error: 'অন্য অ্যাকাউন্টে অবস্থানকালে অ্যাডমিন প্যানেল ব্যবহার করা যাবে না। প্রথমে নিজ অ্যাডমিন অ্যাকাউন্টে ফিরুন।' });
   }
   if (req.user.role !== 'admin') {
     return res.status(403).json({ error: 'এই পেজে প্রবেশের জন্য অ্যাডমিন অনুমতি প্রয়োজন।' });
